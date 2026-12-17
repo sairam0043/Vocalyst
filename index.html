@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AudioText - MP3/WAV to Text & AI Feedback</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div class="container">
+    <nav class="navbar">
+        <div class="logo">🎙 AudioText</div>
+        <span>AI Speech & Communication Analyzer</span>
+    </nav>
+
+    <section class="upload-card">
+        <div class="icon">♫</div>
+
+        <h1>Audio to Text & Feedback</h1>
+        <p class="description">
+            Convert your MP3 or WAV audio recordings into text and get
+            AI-powered grammar, empathy, confidence, and Pyramid Principle feedback.
+        </p>
+
+        <label for="audioFile" class="upload-area">
+            <div class="upload-icon">☁</div>
+            <h3>Upload your audio file</h3>
+            <p>Click here to browse your audio file (max 20 MB)</p>
+            <span class="format">MP3 OR WAV FORMAT</span>
+        </label>
+
+        <input type="file" id="audioFile" accept=".mp3,.wav,audio/mpeg,audio/wav" hidden>
+
+        <div id="fileDetails" class="file-details" style="display:none">
+            <span>🎵</span>
+            <div>
+                <strong id="fileName"></strong>
+                <small id="fileSize"></small>
+            </div>
+            <button type="button" onclick="removeFile()">✕</button>
+        </div>
+
+        <p id="error" class="error"></p>
+
+        <button id="submitBtn" class="submit-btn" onclick="submitAudio()">
+            Submit & Analyze →
+        </button>
+
+        <p class="footer">
+            Powered by Gemini Multimodal AI
+        </p>
+    </section>
+</div>
+
+<script>
+let selectedFile = null;
+
+const audioInput = document.getElementById("audioFile");
+const errorEl = document.getElementById("error");
+const submitBtn = document.getElementById("submitBtn");
+
+audioInput.addEventListener("change", function() {
+    const file = this.files[0];
+
+    if (!file) return;
+
+    const lowerName = file.name.toLowerCase();
+    if (!lowerName.endsWith(".mp3") && !lowerName.endsWith(".wav")) {
+        errorEl.innerText = "Please select an MP3 or WAV file.";
+        this.value = "";
+        return;
+    }
+
+    if (file.size > 20 * 1024 * 1024) {
+        errorEl.innerText = "File size must be 20 MB or smaller.";
+        this.value = "";
+        return;
+    }
+
+    selectedFile = file;
+
+    errorEl.innerText = "";
+    document.getElementById("fileDetails").style.display = "flex";
+    document.getElementById("fileName").innerText = file.name;
+    document.getElementById("fileSize").innerText =
+        (file.size / (1024 * 1024)).toFixed(2) + " MB";
+});
+
+function removeFile() {
+    selectedFile = null;
+    audioInput.value = "";
+    document.getElementById("fileDetails").style.display = "none";
+    errorEl.innerText = "";
+}
+
+async function submitAudio() {
+    if (!selectedFile) {
+        errorEl.innerText = "Please upload an MP3 or WAV file first.";
+        return;
+    }
+
+    errorEl.innerText = "";
+    submitBtn.disabled = true;
+    submitBtn.innerText = "Transcribing & Analyzing...";
+
+    try {
+        const formData = new FormData();
+        formData.append("audio", selectedFile);
+
+        const response = await fetch("/api/analyze", {
+            method: "POST",
+            body: formData
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+            throw new Error(data.error || "Analysis failed.");
+        }
+
+        sessionStorage.setItem("audioFileName", data.fileName);
+        sessionStorage.setItem("analysisResult", JSON.stringify(data.analysis));
+
+        window.location.href = "transcription.html";
+    } catch (err) {
+        errorEl.innerText = err.message || "Something went wrong. Please try again.";
+        submitBtn.disabled = false;
+        submitBtn.innerText = "Submit & Analyze →";
+    }
+}
+</script>
+
+</body>
+</html>

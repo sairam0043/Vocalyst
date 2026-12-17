@@ -1,0 +1,248 @@
+require("dotenv").config();
+
+const express = require("express");
+const multer = require("multer");
+const path = require("path");
+const { GoogleGenAI, Type } = require("@google/genai");
+
+const app = express();
+const PORT = process.env.PORT || 3000;
+
+if (!process.env.GEMINI_API_KEY) {
+    console.warn("Warning: GEMINI_API_KEY is not set in .env");
+}
+
+const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+
+// Store uploaded audio in memory (up to 20 MB) for direct Gemini inline processing.
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 20 * 1024 * 1024 },
+    fileFilter: (_req, file, cb) => {
+        const ext = path.extname(file.originalname).toLowerCase();
+        if (ext === ".mp3" || ext === ".wav" || file.mimetype.startsWith("audio/")) {
+            cb(null, true);
+        } else {
+            cb(new Error("Only .mp3 or .wav audio files are supported."));
+        }
+    }
+});
+
+app.use(express.static(__dirname));
+
+const analysisSchema = {
+    type: Type.OBJECT,
+    properties: {
+        transcript: {
+            type: Type.STRING,
+            description: "Full verbatim transcript of the audio recording."
+        },
+        sentences: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: "Transcript split into individual sentences."
+        },
+        grammar_issues: {
+            type: Type.ARRAY,
+            description: "Grammar, phrasing, or clarity issues found in the transcript.",
+            items: {
+                type: Type.OBJECT,
+                properties: {
+                    rule_id: { type: Type.STRING },
+                    message: { type: Type.STRING },
+                    context: { type: Type.STRING },
+                    suggestion: { type: Type.STRING }
+                },
+                required: ["rule_id", "message", "context", "suggestion"]
+            }
+        },
+        empathy: {
+            type: Type.OBJECT,
+            properties: {
+                count: { type: Type.INTEGER },
+                phrases_found: { type: Type.ARRAY, items: { type: Type.STRING } },
+                score: {
+                    type: Type.NUMBER,
+                    description: "Empathy score between 0 and 1 (empathy count divided by total sentences)."
+                }
+            },
+            required: ["count", "phrases_found", "score"]
+        },
+        hedging_confidence: {
+            type: Type.OBJECT,
+            properties: {
+                hedge_count: { type: Type.INTEGER },
+                phrases_found: { type: Type.ARRAY, items: { type: Type.STRING } },
+                confidence_score: {
+                    type: Type.NUMBER,
+                    description: "Confidence score between 0 and 1: 1 - (hedge_count / total_sentences)."
+                }
+            },
+            required: ["hedge_count", "phrases_found", "confidence_score"]
+        },
+        delivery_metrics: {
+            type: Type.OBJECT,
+            properties: {
+                total_filler_word_counts: { type: Type.INTEGER },
+                filler_words_found: { type: Type.ARRAY, items: { type: Type.STRING } },
+                profane_word_counts: { type: Type.INTEGER },
+                estimated_wpm: { type: Type.INTEGER }
+            },
+            required: [
+                "total_filler_word_counts",
+                "filler_words_found",
+                "profane_word_counts",
+                "estimated_wpm"
+            ]
+        },
+        pyramid_feedback: {
+            type: Type.OBJECT,
+            properties: {
+                main_message: {
+                    type: Type.OBJECT,
+                    properties: {
+                        score: { type: Type.INTEGER, description: "Score out of 10" },
+                        feedback: { type: Type.STRING }
+                    },
+                    required: ["score", "feedback"]
+                },
+                structure: {
+                    type: Type.OBJECT,
+                    properties: {
+                        score: { type: Type.INTEGER, description: "Score out of 10" },
+                        feedback: { type: Type.STRING }
+                    },
+                    required: ["score", "feedback"]
+                },
+                arguments: {
+                    type: Type.OBJECT,
+                    properties: {
+                        score: { type: Type.INTEGER, description: "Score out of 10" },
+                        feedback: { type: Type.STRING }
+                    },
+                    required: ["score", "feedback"]
+                },
+                evidence: {
+                    type: Type.OBJECT,
+                    properties: {
+                        score: { type: Type.INTEGER, description: "Score out of 10" },
+                        feedback: { type: Type.STRING }
+                    },
+                    required: ["score", "feedback"]
+                },
+                overall_evaluation: { type: Type.STRING },
+                total_score: { type: Type.STRING, description: "Sum out of 40, e.g. '33/40'" },
+                improvement_suggestions: {
+                    type: Type.ARRAY,
+                    items: { type: Type.STRING }
+                },
+                closing_remark: { type: Type.STRING }
+            },
+            required: [
+                "main_message",
+                "structure",
+                "arguments",
+                "evidence",
+                "overall_evaluation",
+                "total_score",
+                "improvement_suggestions",
+                "closing_remark"
+            ]
+        }
+    },
+    required: [
+        "transcript",
+        "sentences",
+        "grammar_issues",
+        "empathy",
+        "hedging_confidence",
+        "delivery_metrics",
+        "pyramid_feedback"
+    ]
+};
+
+const ANALYSIS_PROMPT = `You are an expert speech transcriber and communication coach.
+Listen carefully to the attached audio recording and perform the following:
+1. Transcribe the audio verbatim and split it into sentences.
+2. Identify any grammar or phrasing issues (with rule_id, message, context, and suggestion).
+3. Detect empathy/politeness phrases (e.g., "I understand", "sorry to hear", "let me help", "thank you") and compute empathy.score = clamp(count / max(sentences.length, 1), 0, 1).
+4. Detect hedging/uncertainty phrases (e.g., "maybe", "I think", "sort of", "kind of", "perhaps", "probably") and compute confidence_score = clamp(1 - (hedge_count / max(sentences.length, 1)), 0, 1).
+5. Count filler words (e.g., "um", "uh", "like", "you know"), profane words, and estimate speaking pace in words per minute (estimated_wpm).
+6. Evaluate the communication using the Pyramid Principle across four dimensions (each scored 0-10):
+   - main_message: Is the core takeaway or recommendation stated clearly up front?
+   - structure: Are supporting points logically grouped with clear transitions?
+   - arguments: Are the claims coherent and persuasive?
+   - evidence: Are claims backed by concrete examples, data, or reasoning?
+   Compute total_score as "<sum>/40", give an overall_evaluation label (e.g., "Excellent", "Good", "Fair", "Needs Improvement"), actionable improvement_suggestions, and a closing_remark.`;
+
+app.get("/api/health", (_req, res) => {
+    res.json({
+        status: "ok",
+        hasApiKey: Boolean(process.env.GEMINI_API_KEY)
+    });
+});
+
+app.post("/api/analyze", upload.single("audio"), async (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({ error: "Please upload an MP3 or WAV audio file." });
+        }
+
+        if (!process.env.GEMINI_API_KEY) {
+            return res.status(500).json({ error: "Server is missing GEMINI_API_KEY." });
+        }
+
+        const ext = path.extname(req.file.originalname).toLowerCase();
+        const mimeType = req.file.mimetype && req.file.mimetype !== "application/octet-stream"
+            ? req.file.mimetype
+            : ext === ".wav"
+                ? "audio/wav"
+                : "audio/mpeg";
+
+        const response = await ai.models.generateContent({
+            model: "gemini-3.5-flash-lite",
+            contents: [
+                {
+                    role: "user",
+                    parts: [
+                        { text: ANALYSIS_PROMPT },
+                        {
+                            inlineData: {
+                                mimeType,
+                                data: req.file.buffer.toString("base64")
+                            }
+                        }
+                    ]
+                }
+            ],
+            config: {
+                responseMimeType: "application/json",
+                responseSchema: analysisSchema
+            }
+        });
+
+        const parsed = JSON.parse(response.text);
+        res.json({
+            fileName: req.file.originalname,
+            fileSizeBytes: req.file.size,
+            analysis: parsed
+        });
+    } catch (err) {
+        console.error("Analysis error:", err);
+        res.status(500).json({
+            error: err.message || "Failed to analyze audio with Gemini."
+        });
+    }
+});
+
+app.use((err, _req, res, _next) => {
+    if (err) {
+        return res.status(400).json({ error: err.message });
+    }
+    res.status(500).json({ error: "Unexpected server error." });
+});
+
+app.listen(PORT, () => {
+    console.log(`AudioText server running at http://localhost:${PORT}`);
+});
+
