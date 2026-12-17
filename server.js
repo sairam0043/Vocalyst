@@ -221,6 +221,82 @@ async function generateWithFallback(params) {
     throw lastError;
 }
 
+const EMPATHY_PHRASES = [
+    "i understand",
+    "sorry to hear",
+    "let me help",
+    "i hear you",
+    "that makes sense",
+    "thank you",
+    "thanks for",
+    "i appreciate",
+    "happy to help",
+    "completely understand",
+    "totally understand",
+    "please let me know",
+    "sorry about that",
+    "i apologize"
+];
+
+const HEDGE_PHRASES = [
+    "maybe",
+    "i think",
+    "sort of",
+    "kind of",
+    "perhaps",
+    "probably",
+    "i guess",
+    "a bit",
+    "a little",
+    "might be",
+    "could be",
+    "in my opinion",
+    "supposedly"
+];
+
+function escapeRegex(str) {
+    return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function findPhraseMatches(text, phrases) {
+    if (!text) return { count: 0, phrasesFound: [] };
+    const pattern = new RegExp(
+        `\\b(?:${phrases.map(escapeRegex).join("|")})\\b`,
+        "gi"
+    );
+    const matches = [...text.matchAll(pattern)].map((m) => m[0]);
+    return {
+        count: matches.length,
+        phrasesFound: matches
+    };
+}
+
+function applyDeterministicMetrics(parsed) {
+    const transcript = parsed.transcript || "";
+    const sentences = Array.isArray(parsed.sentences) && parsed.sentences.length > 0
+        ? parsed.sentences
+        : transcript.split(/[.!?]+/).map((s) => s.trim()).filter(Boolean);
+    const totalSentences = Math.max(sentences.length, 1);
+
+    const empathyHits = findPhraseMatches(transcript, EMPATHY_PHRASES);
+    const hedgeHits = findPhraseMatches(transcript, HEDGE_PHRASES);
+
+    parsed.sentences = sentences;
+    parsed.empathy = {
+        count: empathyHits.count,
+        phrases_found: empathyHits.phrasesFound,
+        score: Number(Math.min(1, empathyHits.count / totalSentences).toFixed(2))
+    };
+    parsed.hedging_confidence = {
+        hedge_count: hedgeHits.count,
+        phrases_found: hedgeHits.phrasesFound,
+        confidence_score: Number(
+            Math.max(0, Math.min(1, 1 - hedgeHits.count / totalSentences)).toFixed(2)
+        )
+    };
+    return parsed;
+}
+
 app.post("/api/analyze", upload.single("audio"), async (req, res) => {
     try {
         if (!req.file) {
@@ -259,7 +335,7 @@ app.post("/api/analyze", upload.single("audio"), async (req, res) => {
             }
         });
 
-        const parsed = JSON.parse(response.text);
+        const parsed = applyDeterministicMetrics(JSON.parse(response.text));
         res.json({
             fileName: req.file.originalname,
             fileSizeBytes: req.file.size,
