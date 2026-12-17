@@ -113,10 +113,19 @@ async function submitAudio() {
             body: formData
         });
 
-        const data = await response.json();
+        const rawText = await response.text();
+        let data = {};
+        try {
+            data = rawText ? JSON.parse(rawText) : {};
+        } catch {
+            data = {};
+        }
 
         if (!response.ok) {
-            throw new Error(data.error || "Analysis failed.");
+            if (response.status === 413) {
+                throw new Error("Audio file is too large for serverless upload (limit ~4.5 MB on Vercel).");
+            }
+            throw new Error(data.error || rawText || "Analysis failed.");
         }
 
         sessionStorage.setItem("audioFileName", data.fileName);
