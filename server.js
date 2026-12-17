@@ -182,25 +182,40 @@ app.get("/api/health", (_req, res) => {
     });
 });
 
-async function generateWithRetry(params, maxAttempts = 3) {
-    let lastError;
-    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-        try {
-            return await ai.models.generateContent(params);
-        } catch (err) {
-            lastError = err;
-            const status = err?.status || err?.code;
-            const msg = String(err?.message || "");
-            const isTransient =
-                status === 503 ||
-                status === 429 ||
-                msg.includes("UNAVAILABLE") ||
-                msg.includes("high demand");
+const MODEL_FALLBACKS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3.6-flash",
+    "gemini-3.7-flash",
+    "gemini-3.8-flash",
+    "gemini-3.1-flash-lite"
+];
 
-            if (!isTransient || attempt === maxAttempts) {
-                throw err;
+async function generateWithFallback(params) {
+    let lastError;
+    for (const model of MODEL_FALLBACKS) {
+        for (let attempt = 1; attempt <= 2; attempt++) {
+            try {
+                return await ai.models.generateContent({ ...params, model });
+            } catch (err) {
+                lastError = err;
+                const status = err?.status || err?.code;
+                const msg = String(err?.message || "");
+                const isFallbackable =
+                    status === 503 ||
+                    status === 429 ||
+                    status === 404 ||
+                    msg.includes("UNAVAILABLE") ||
+                    msg.includes("high demand") ||
+                    msg.includes("NOT_FOUND");
+
+                if (!isFallbackable) {
+                    throw err;
+                }
+                if (attempt === 1) {
+                    await new Promise((r) => setTimeout(r, 800));
+                }
             }
-            await new Promise((r) => setTimeout(r, attempt * 1500));
         }
     }
     throw lastError;
@@ -223,8 +238,7 @@ app.post("/api/analyze", upload.single("audio"), async (req, res) => {
                 ? "audio/wav"
                 : "audio/mpeg";
 
-        const response = await generateWithRetry({
-            model: "gemini-3.5-flash-lite",
+        const response = await generateWithFallback({
             contents: [
                 {
                     role: "user",
