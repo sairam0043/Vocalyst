@@ -182,6 +182,30 @@ app.get("/api/health", (_req, res) => {
     });
 });
 
+async function generateWithRetry(params, maxAttempts = 3) {
+    let lastError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+        try {
+            return await ai.models.generateContent(params);
+        } catch (err) {
+            lastError = err;
+            const status = err?.status || err?.code;
+            const msg = String(err?.message || "");
+            const isTransient =
+                status === 503 ||
+                status === 429 ||
+                msg.includes("UNAVAILABLE") ||
+                msg.includes("high demand");
+
+            if (!isTransient || attempt === maxAttempts) {
+                throw err;
+            }
+            await new Promise((r) => setTimeout(r, attempt * 1500));
+        }
+    }
+    throw lastError;
+}
+
 app.post("/api/analyze", upload.single("audio"), async (req, res) => {
     try {
         if (!req.file) {
@@ -199,7 +223,7 @@ app.post("/api/analyze", upload.single("audio"), async (req, res) => {
                 ? "audio/wav"
                 : "audio/mpeg";
 
-        const response = await ai.models.generateContent({
+        const response = await generateWithRetry({
             model: "gemini-3.5-flash-lite",
             contents: [
                 {
@@ -229,6 +253,12 @@ app.post("/api/analyze", upload.single("audio"), async (req, res) => {
         });
     } catch (err) {
         console.error("Analysis error:", err);
+        const msg = String(err?.message || "");
+        if (err?.status === 503 || msg.includes("UNAVAILABLE") || msg.includes("high demand")) {
+            return res.status(503).json({
+                error: "Gemini is temporarily busy (high demand). Please wait a few seconds and click Submit & Analyze again."
+            });
+        }
         res.status(500).json({
             error: err.message || "Failed to analyze audio with Gemini."
         });
