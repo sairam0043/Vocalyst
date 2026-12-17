@@ -29,6 +29,8 @@
                 🎵 <strong id="uploadedFile">No file selected</strong>
             </div>
 
+            <audio id="audioPlayer" class="audio-player" controls style="display:none;"></audio>
+
             <div class="section-label">Transcript</div>
             <div class="result-area" id="result">
                 Your transcription will appear here...
@@ -60,6 +62,32 @@
         const rawAnalysis = sessionStorage.getItem("analysisResult");
 
         document.getElementById("uploadedFile").innerText = fileName || "No file selected";
+
+(function loadAudioPlayer() {
+    if (!window.indexedDB) return;
+    const req = indexedDB.open("AudioTextDB", 1);
+    req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains("files")) {
+            req.result.createObjectStore("files");
+        }
+    };
+    req.onsuccess = () => {
+        try {
+            const tx = req.result.transaction("files", "readonly");
+            const getReq = tx.objectStore("files").get("currentAudio");
+            getReq.onsuccess = () => {
+                const file = getReq.result;
+                if (file) {
+                    const player = document.getElementById("audioPlayer");
+                    player.src = URL.createObjectURL(file);
+                    player.style.display = "block";
+                }
+            };
+        } catch (e) {
+            console.error(e);
+        }
+    };
+})();
 
         function escapeHtml(text) {
             const div = document.createElement("div");

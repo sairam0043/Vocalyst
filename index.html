@@ -94,6 +94,29 @@ function removeFile() {
     errorEl.innerText = "";
 }
 
+function saveAudioToIndexedDB(file) {
+    return new Promise((resolve) => {
+        if (!window.indexedDB) return resolve();
+        const req = indexedDB.open("AudioTextDB", 1);
+        req.onupgradeneeded = () => {
+            if (!req.result.objectStoreNames.contains("files")) {
+                req.result.createObjectStore("files");
+            }
+        };
+        req.onsuccess = () => {
+            try {
+                const tx = req.result.transaction("files", "readwrite");
+                tx.objectStore("files").put(file, "currentAudio");
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => resolve();
+            } catch {
+                resolve();
+            }
+        };
+        req.onerror = () => resolve();
+    });
+}
+
 async function submitAudio() {
     if (!selectedFile) {
         errorEl.innerText = "Please upload an MP3 or WAV file first.";
@@ -128,6 +151,7 @@ async function submitAudio() {
             throw new Error(data.error || rawText || "Analysis failed.");
         }
 
+        await saveAudioToIndexedDB(selectedFile);
         sessionStorage.setItem("audioFileName", data.fileName);
         sessionStorage.setItem("analysisResult", JSON.stringify(data.analysis));
 

@@ -170,6 +170,12 @@ h1 {
     max-width: 750px;
 }
 
+.audio-player {
+    width: 100%;
+    margin-top: 10px;
+    border-radius: 10px;
+}
+
 .result-area {
     min-height: 160px;
     background: #f7f9fc;
