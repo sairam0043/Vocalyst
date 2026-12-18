@@ -288,7 +288,8 @@ const HEDGE_PHRASES = [
     "might be",
     "could be",
     "in my opinion",
-    "supposedly"
+    "supposedly",
+    "or something"
 ];
 
 function escapeRegex(str) {
@@ -317,6 +318,9 @@ function applyDeterministicMetrics(parsed) {
 
     const empathyHits = findPhraseMatches(transcript, EMPATHY_PHRASES);
     const hedgeHits = findPhraseMatches(transcript, HEDGE_PHRASES);
+    const fillerCount = Number(parsed.delivery_metrics?.total_filler_word_counts) || 0;
+    const totalWords = Math.max(transcript.trim().split(/\s+/).filter(Boolean).length, 1);
+    const densityPenalty = (3 * (fillerCount + 2 * hedgeHits.count)) / totalWords;
 
     parsed.sentences = sentences;
     parsed.empathy = {
@@ -327,9 +331,7 @@ function applyDeterministicMetrics(parsed) {
     parsed.hedging_confidence = {
         hedge_count: hedgeHits.count,
         phrases_found: hedgeHits.phrasesFound,
-        confidence_score: Number(
-            Math.max(0, Math.min(1, 1 - hedgeHits.count / totalSentences)).toFixed(2)
-        )
+        confidence_score: Number(Math.max(0, Math.min(1, 1 - densityPenalty)).toFixed(2))
     };
     return parsed;
 }
