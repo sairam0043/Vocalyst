@@ -28,6 +28,7 @@
         </div>
 
         <audio id="audioPlayer" class="audio-player" controls style="display:none;"></audio>
+        <video id="videoPlayer" class="video-player" controls style="display:none;"></video>
 
         <div class="section-label">Transcript</div>
         <div class="result-area" id="result">
@@ -93,8 +94,13 @@ if (rawTranscript) {
             getReq.onsuccess = () => {
                 const file = getReq.result;
                 if (file) {
-                    const player = document.getElementById("audioPlayer");
-                    player.src = URL.createObjectURL(file);
+                    const url = URL.createObjectURL(file);
+                    const name = (file.name || "").toLowerCase();
+                    const isVideo = (file.type && file.type.startsWith("video/")) ||
+                        name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".mov");
+
+                    const player = document.getElementById(isVideo ? "videoPlayer" : "audioPlayer");
+                    player.src = url;
                     player.style.display = "block";
                 }
             };

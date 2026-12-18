@@ -14,16 +14,29 @@ if (!process.env.GEMINI_API_KEY) {
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 
-// Store uploaded audio in memory (up to 20 MB) for direct Gemini inline processing.
+const ALLOWED_EXTENSIONS = new Set([".mp3", ".wav", ".mp4", ".webm", ".mov"]);
+const EXT_TO_MIME = {
+    ".mp3": "audio/mpeg",
+    ".wav": "audio/wav",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+    ".mov": "video/quicktime"
+};
+
+// Store uploaded media in memory (up to 20 MB) for direct Gemini inline processing.
 const upload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: 20 * 1024 * 1024 },
     fileFilter: (_req, file, cb) => {
         const ext = path.extname(file.originalname).toLowerCase();
-        if (ext === ".mp3" || ext === ".wav" || file.mimetype.startsWith("audio/")) {
+        if (
+            ALLOWED_EXTENSIONS.has(ext) ||
+            file.mimetype.startsWith("audio/") ||
+            file.mimetype.startsWith("video/")
+        ) {
             cb(null, true);
         } else {
-            cb(new Error("Only .mp3 or .wav audio files are supported."));
+            cb(new Error("Only .mp3, .wav, .mp4, .webm, or .mov files are supported."));
         }
     }
 });
@@ -347,9 +360,7 @@ app.post("/api/transcribe", upload.single("audio"), async (req, res) => {
         const ext = path.extname(req.file.originalname).toLowerCase();
         const mimeType = req.file.mimetype && req.file.mimetype !== "application/octet-stream"
             ? req.file.mimetype
-            : ext === ".wav"
-                ? "audio/wav"
-                : "audio/mpeg";
+            : EXT_TO_MIME[ext] || "audio/mpeg";
 
         const response = await generateWithFallback({
             contents: [
