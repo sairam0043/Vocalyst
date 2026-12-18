@@ -28,7 +28,31 @@ const upload = multer({
     }
 });
 
+app.use(express.json({ limit: "2mb" }));
 app.use(express.static(__dirname));
+
+const transcriptionSchema = {
+    type: Type.OBJECT,
+    properties: {
+        transcript: {
+            type: Type.STRING,
+            description: "Full verbatim transcript of the audio recording, including filler words if spoken."
+        },
+        sentences: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+            description: "Transcript split into individual sentences."
+        },
+        estimated_wpm: {
+            type: Type.INTEGER,
+            description: "Estimated speaking pace in words per minute based on the audio duration."
+        }
+    },
+    required: ["transcript", "sentences", "estimated_wpm"]
+};
+
+const TRANSCRIPTION_PROMPT = `Listen carefully to the attached audio recording and transcribe it verbatim (preserving spoken filler words like "um", "uh", "like", "you know").
+Split the transcript into individual sentences, and estimate the speaking pace in words per minute (estimated_wpm) based on the audio duration.`;
 
 const analysisSchema = {
     type: Type.OBJECT,
@@ -297,7 +321,20 @@ function applyDeterministicMetrics(parsed) {
     return parsed;
 }
 
-app.post("/api/analyze", upload.single("audio"), async (req, res) => {
+function handleGeminiError(res, err, fallbackMessage) {
+    console.error("Gemini error:", err);
+    const msg = String(err?.message || "");
+    if (err?.status === 503 || msg.includes("UNAVAILABLE") || msg.includes("high demand")) {
+        return res.status(503).json({
+            error: "Gemini is temporarily busy (high demand). Please wait a few seconds and try again."
+        });
+    }
+    return res.status(500).json({
+        error: err.message || fallbackMessage
+    });
+}
+
+app.post("/api/transcribe", upload.single("audio"), async (req, res) => {
     try {
         if (!req.file) {
             return res.status(400).json({ error: "Please upload an MP3 or WAV audio file." });
@@ -319,7 +356,7 @@ app.post("/api/analyze", upload.single("audio"), async (req, res) => {
                 {
                     role: "user",
                     parts: [
-                        { text: ANALYSIS_PROMPT },
+                        { text: TRANSCRIPTION_PROMPT },
                         {
                             inlineData: {
                                 mimeType,
@@ -331,27 +368,63 @@ app.post("/api/analyze", upload.single("audio"), async (req, res) => {
             ],
             config: {
                 responseMimeType: "application/json",
+                responseSchema: transcriptionSchema
+            }
+        });
+
+        const parsed = JSON.parse(response.text);
+        res.json({
+            fileName: req.file.originalname,
+            fileSizeBytes: req.file.size,
+            transcript: parsed.transcript || "",
+            sentences: Array.isArray(parsed.sentences) ? parsed.sentences : [],
+            estimated_wpm: parsed.estimated_wpm || 0
+        });
+    } catch (err) {
+        handleGeminiError(res, err, "Failed to transcribe audio with Gemini.");
+    }
+});
+
+app.post("/api/analyze", async (req, res) => {
+    try {
+        const { transcript, sentences, estimated_wpm } = req.body || {};
+        if (!transcript || !String(transcript).trim()) {
+            return res.status(400).json({ error: "Transcript text is required for analysis." });
+        }
+
+        if (!process.env.GEMINI_API_KEY) {
+            return res.status(500).json({ error: "Server is missing GEMINI_API_KEY." });
+        }
+
+        const textPrompt = `${ANALYSIS_PROMPT}\n\nTranscript to analyze:\n"""\n${transcript}\n"""`;
+
+        const response = await generateWithFallback({
+            contents: [
+                {
+                    role: "user",
+                    parts: [{ text: textPrompt }]
+                }
+            ],
+            config: {
+                responseMimeType: "application/json",
                 responseSchema: analysisSchema
             }
         });
 
-        const parsed = applyDeterministicMetrics(JSON.parse(response.text));
-        res.json({
-            fileName: req.file.originalname,
-            fileSizeBytes: req.file.size,
-            analysis: parsed
-        });
-    } catch (err) {
-        console.error("Analysis error:", err);
-        const msg = String(err?.message || "");
-        if (err?.status === 503 || msg.includes("UNAVAILABLE") || msg.includes("high demand")) {
-            return res.status(503).json({
-                error: "Gemini is temporarily busy (high demand). Please wait a few seconds and click Submit & Analyze again."
-            });
+        const parsed = JSON.parse(response.text);
+        parsed.transcript = transcript;
+        if (Array.isArray(sentences) && sentences.length > 0) {
+            parsed.sentences = sentences;
         }
-        res.status(500).json({
-            error: err.message || "Failed to analyze audio with Gemini."
-        });
+        if (typeof estimated_wpm === "number" && estimated_wpm > 0) {
+            parsed.delivery_metrics = parsed.delivery_metrics || {};
+            parsed.delivery_metrics.estimated_wpm = estimated_wpm;
+        }
+
+        applyDeterministicMetrics(parsed);
+        res.json({ analysis: parsed });
+    } catch (err) {
+        handleGeminiError(res, err, "Failed to analyze transcript with Gemini.");
     }
 });
 

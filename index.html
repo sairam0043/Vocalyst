@@ -44,7 +44,7 @@
         <p id="error" class="error"></p>
 
         <button id="submitBtn" class="submit-btn" onclick="submitAudio()">
-            Submit & Analyze →
+            Transcribe Audio →
         </button>
 
         <p class="footer">
@@ -125,13 +125,13 @@ async function submitAudio() {
 
     errorEl.innerText = "";
     submitBtn.disabled = true;
-    submitBtn.innerText = "Transcribing & Analyzing...";
+    submitBtn.innerText = "Transcribing...";
 
     try {
         const formData = new FormData();
         formData.append("audio", selectedFile);
 
-        const response = await fetch("/api/analyze", {
+        const response = await fetch("/api/transcribe", {
             method: "POST",
             body: formData
         });
@@ -148,18 +148,23 @@ async function submitAudio() {
             if (response.status === 413) {
                 throw new Error("Audio file is too large for serverless upload (limit ~4.5 MB on Vercel).");
             }
-            throw new Error(data.error || rawText || "Analysis failed.");
+            throw new Error(data.error || rawText || "Transcription failed.");
         }
 
         await saveAudioToIndexedDB(selectedFile);
         sessionStorage.setItem("audioFileName", data.fileName);
-        sessionStorage.setItem("analysisResult", JSON.stringify(data.analysis));
+        sessionStorage.setItem("transcriptData", JSON.stringify({
+            transcript: data.transcript,
+            sentences: data.sentences,
+            estimated_wpm: data.estimated_wpm
+        }));
+        sessionStorage.removeItem("analysisResult");
 
         window.location.href = "transcription.html";
     } catch (err) {
         errorEl.innerText = err.message || "Something went wrong. Please try again.";
         submitBtn.disabled = false;
-        submitBtn.innerText = "Submit & Analyze →";
+        submitBtn.innerText = "Transcribe Audio →";
     }
 }
 </script>

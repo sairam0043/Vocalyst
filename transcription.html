@@ -1,67 +1,82 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Transcription & Communication Analysis</title>
-    <link rel="stylesheet" href="style.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Transcription & Communication Analysis</title>
+<link rel="stylesheet" href="style.css">
 </head>
-
 <body>
 
-    <div class="container">
-        <nav class="navbar">
-            <div class="logo">🎙 AudioText</div>
-            <span>Transcription & AI Analysis</span>
-        </nav>
+<div class="container">
+    <nav class="navbar">
+        <div class="logo">🎙 AudioText</div>
+        <span>Transcription & AI Analysis</span>
+    </nav>
 
-        <section class="upload-card result-card">
-            <div class="icon">📝</div>
+    <section class="upload-card result-card">
+        <div class="icon">📝</div>
 
-            <h1>Transcription & Analysis</h1>
+        <h1>Transcription</h1>
 
-            <p class="description">
-                Verbatim transcript, communication metrics, and Pyramid Principle evaluation.
-            </p>
+        <p class="description">
+            Review or listen to your transcription below, then click Analyze for communication & Pyramid Principle feedback.
+        </p>
 
-            <div class="file-details">
-                🎵 <strong id="uploadedFile">No file selected</strong>
-            </div>
+        <div class="file-details">
+            🎵 <strong id="uploadedFile">No file selected</strong>
+        </div>
 
-            <audio id="audioPlayer" class="audio-player" controls style="display:none;"></audio>
+        <audio id="audioPlayer" class="audio-player" controls style="display:none;"></audio>
 
-            <div class="section-label">Transcript</div>
-            <div class="result-area" id="result">
-                Your transcription will appear here...
-            </div>
+        <div class="section-label">Transcript</div>
+        <div class="result-area" id="result">
+            Your transcription will appear here...
+        </div>
 
-            <button class="submit-btn" onclick="copyText()">
+        <div class="action-row">
+            <button class="back-btn" type="button" onclick="copyText()">
                 Copy Transcript
             </button>
-
-            <div id="metricsSection" style="display:none;">
-                <div class="section-label">Communication Metrics</div>
-                <div class="metrics-grid" id="metricsGrid"></div>
-
-                <div class="section-label">Pyramid Principle Evaluation</div>
-                <div class="pyramid-box" id="pyramidBox"></div>
-
-                <div class="section-label">Grammar & Language Notes</div>
-                <div class="details-box" id="grammarBox"></div>
-            </div>
-
-            <button class="back-btn" onclick="window.location.href='index.html'">
-                ← Upload Another Audio
+            <button id="analyzeBtn" class="submit-btn" type="button" onclick="runAnalysis()" style="display:none;">
+                Analyze Communication →
             </button>
-        </section>
-    </div>
+        </div>
 
-    <script>
-        const fileName = sessionStorage.getItem("audioFileName");
-        const rawAnalysis = sessionStorage.getItem("analysisResult");
+        <p id="analyzeError" class="error"></p>
 
-        document.getElementById("uploadedFile").innerText = fileName || "No file selected";
+        <div id="metricsSection" style="display:none;">
+            <div class="section-label">Communication Metrics</div>
+            <div class="metrics-grid" id="metricsGrid"></div>
+
+            <div class="section-label">Pyramid Principle Evaluation</div>
+            <div class="pyramid-box" id="pyramidBox"></div>
+
+            <div class="section-label">Grammar & Language Notes</div>
+            <div class="details-box" id="grammarBox"></div>
+        </div>
+
+        <button class="back-btn" onclick="window.location.href='index.html'">
+            ← Upload Another Audio
+        </button>
+    </section>
+</div>
+
+<script>
+const fileName = sessionStorage.getItem("audioFileName");
+const rawTranscript = sessionStorage.getItem("transcriptData");
+const rawAnalysis = sessionStorage.getItem("analysisResult");
+
+document.getElementById("uploadedFile").innerText = fileName || "No file selected";
+
+let transcriptPayload = null;
+if (rawTranscript) {
+    try {
+        transcriptPayload = JSON.parse(rawTranscript);
+    } catch {
+        transcriptPayload = null;
+    }
+}
 
 (function loadAudioPlayer() {
     if (!window.indexedDB) return;
@@ -89,116 +104,170 @@
     };
 })();
 
-        function escapeHtml(text) {
-            const div = document.createElement("div");
-            div.textContent = text == null ? "" : String(text);
-            return div.innerHTML;
-        }
+function escapeHtml(text) {
+    const div = document.createElement("div");
+    div.textContent = text == null ? "" : String(text);
+    return div.innerHTML;
+}
 
-        if (rawAnalysis) {
-            try {
-                const data = JSON.parse(rawAnalysis);
-                document.getElementById("result").innerText = data.transcript || "No transcript returned.";
-                document.getElementById("metricsSection").style.display = "block";
+function renderAnalysis(data) {
+    document.getElementById("metricsSection").style.display = "block";
 
-                const empathy = data.empathy || {};
-                const hedging = data.hedging_confidence || {};
-                const delivery = data.delivery_metrics || {};
-                const pyramid = data.pyramid_feedback || {};
+    const empathy = data.empathy || {};
+    const hedging = data.hedging_confidence || {};
+    const delivery = data.delivery_metrics || {};
+    const pyramid = data.pyramid_feedback || {};
 
-                const empathyPct = typeof empathy.score === "number" ? Math.round(empathy.score * 100) + "%" : "N/A";
-                const confidencePct = typeof hedging.confidence_score === "number"
-                    ? Math.round(hedging.confidence_score * 100) + "%"
-                    : "N/A";
+    const empathyPct = typeof empathy.score === "number" ? Math.round(empathy.score * 100) + "%" : "N/A";
+    const confidencePct = typeof hedging.confidence_score === "number"
+        ? Math.round(hedging.confidence_score * 100) + "%"
+        : "N/A";
 
-                document.getElementById("metricsGrid").innerHTML = `
-            <div class="metric-tile">
-                <span>Empathy Score</span>
-                <strong>${escapeHtml(empathyPct)}</strong>
-                <small>${escapeHtml(empathy.count ?? 0)} phrase(s)</small>
-            </div>
-            <div class="metric-tile">
-                <span>Confidence Score</span>
-                <strong>${escapeHtml(confidencePct)}</strong>
-                <small>${escapeHtml(hedging.hedge_count ?? 0)} hedge(s)</small>
-            </div>
-            <div class="metric-tile">
-                <span>Filler Words</span>
-                <strong>${escapeHtml(delivery.total_filler_word_counts ?? 0)}</strong>
-                <small>${escapeHtml((delivery.filler_words_found || []).slice(0, 3).join(", ") || "None")}</small>
-            </div>
-            <div class="metric-tile">
-                <span>Speaking Pace</span>
-                <strong>${escapeHtml(delivery.estimated_wpm ?? 0)} WPM</strong>
-                <small>${escapeHtml(delivery.profane_word_counts ?? 0)} profane word(s)</small>
-            </div>
-        `;
+    document.getElementById("metricsGrid").innerHTML = `
+        <div class="metric-tile">
+            <span>Empathy Score</span>
+            <strong>${escapeHtml(empathyPct)}</strong>
+            <small>${escapeHtml(empathy.count ?? 0)} phrase(s)</small>
+        </div>
+        <div class="metric-tile">
+            <span>Confidence Score</span>
+            <strong>${escapeHtml(confidencePct)}</strong>
+            <small>${escapeHtml(hedging.hedge_count ?? 0)} hedge(s)</small>
+        </div>
+        <div class="metric-tile">
+            <span>Filler Words</span>
+            <strong>${escapeHtml(delivery.total_filler_word_counts ?? 0)}</strong>
+            <small>${escapeHtml((delivery.filler_words_found || []).slice(0, 3).join(", ") || "None")}</small>
+        </div>
+        <div class="metric-tile">
+            <span>Speaking Pace</span>
+            <strong>${escapeHtml(delivery.estimated_wpm ?? 0)} WPM</strong>
+            <small>${escapeHtml(delivery.profane_word_counts ?? 0)} profane word(s)</small>
+        </div>
+    `;
 
-                const dims = [
-                    { label: "Main Message", item: pyramid.main_message },
-                    { label: "Structure", item: pyramid.structure },
-                    { label: "Arguments", item: pyramid.arguments },
-                    { label: "Evidence", item: pyramid.evidence }
-                ];
+    const dims = [
+        { label: "Main Message", item: pyramid.main_message },
+        { label: "Structure", item: pyramid.structure },
+        { label: "Arguments", item: pyramid.arguments },
+        { label: "Evidence", item: pyramid.evidence }
+    ];
 
-                const dimsHtml = dims.map(d => {
-                    const item = d.item || {};
-                    return `
-                <div class="pyramid-item">
-                    <div class="pyramid-item-header">
-                        <strong>${escapeHtml(d.label)}</strong>
-                        <span class="score-pill">${escapeHtml(item.score ?? "-")}/10</span>
-                    </div>
-                    <p>${escapeHtml(item.feedback || "")}</p>
+    const dimsHtml = dims.map(d => {
+        const item = d.item || {};
+        return `
+            <div class="pyramid-item">
+                <div class="pyramid-item-header">
+                    <strong>${escapeHtml(d.label)}</strong>
+                    <span class="score-pill">${escapeHtml(item.score ?? "-")}/10</span>
                 </div>
-            `;
-                }).join("");
-
-                const suggestionsHtml = (pyramid.improvement_suggestions || [])
-                    .map(s => `<li>${escapeHtml(s)}</li>`)
-                    .join("");
-
-                document.getElementById("pyramidBox").innerHTML = `
-            <div class="pyramid-summary">
-                <span>Overall: <strong>${escapeHtml(pyramid.overall_evaluation || "N/A")}</strong></span>
-                <span class="score-pill">${escapeHtml(pyramid.total_score || "-/40")}</span>
+                <p>${escapeHtml(item.feedback || "")}</p>
             </div>
-            ${dimsHtml}
-            ${suggestionsHtml ? `<div class="suggestions"><strong>Suggestions:</strong><ul>${suggestionsHtml}</ul></div>` : ""}
-            ${pyramid.closing_remark ? `<p class="closing-remark">${escapeHtml(pyramid.closing_remark)}</p>` : ""}
         `;
+    }).join("");
 
-                const grammar = data.grammar_issues || [];
-                const grammarHtml = grammar.length
-                    ? grammar.map(g => `
-                <div class="grammar-item">
-                    <strong>${escapeHtml(g.rule_id)}</strong>: ${escapeHtml(g.message)}
-                    <small>Context: "${escapeHtml(g.context)}" → Suggestion: ${escapeHtml(g.suggestion)}</small>
-                </div>
-            `).join("")
-                    : "<p>No grammar issues detected.</p>";
+    const suggestionsHtml = (pyramid.improvement_suggestions || [])
+        .map(s => `<li>${escapeHtml(s)}</li>`)
+        .join("");
 
-                const empathyList = (empathy.phrases_found || []).join(", ") || "None";
-                const hedgeList = (hedging.phrases_found || []).join(", ") || "None";
+    document.getElementById("pyramidBox").innerHTML = `
+        <div class="pyramid-summary">
+            <span>Overall: <strong>${escapeHtml(pyramid.overall_evaluation || "N/A")}</strong></span>
+            <span class="score-pill">${escapeHtml(pyramid.total_score || "-/40")}</span>
+        </div>
+        ${dimsHtml}
+        ${suggestionsHtml ? `<div class="suggestions"><strong>Suggestions:</strong><ul>${suggestionsHtml}</ul></div>` : ""}
+        ${pyramid.closing_remark ? `<p class="closing-remark">${escapeHtml(pyramid.closing_remark)}</p>` : ""}
+    `;
 
-                document.getElementById("grammarBox").innerHTML = `
-            <p class="phrase-line"><strong>Empathy phrases:</strong> ${escapeHtml(empathyList)}</p>
-            <p class="phrase-line"><strong>Hedging phrases:</strong> ${escapeHtml(hedgeList)}</p>
-            <hr class="divider">
-            ${grammarHtml}
-        `;
-            } catch (e) {
-                console.error(e);
-            }
+    const grammar = data.grammar_issues || [];
+    const grammarHtml = grammar.length
+        ? grammar.map(g => `
+            <div class="grammar-item">
+                <strong>${escapeHtml(g.rule_id)}</strong>: ${escapeHtml(g.message)}
+                <small>Context: "${escapeHtml(g.context)}" → Suggestion: ${escapeHtml(g.suggestion)}</small>
+            </div>
+        `).join("")
+        : "<p>No grammar issues detected.</p>";
+
+    const empathyList = (empathy.phrases_found || []).join(", ") || "None";
+    const hedgeList = (hedging.phrases_found || []).join(", ") || "None";
+
+    document.getElementById("grammarBox").innerHTML = `
+        <p class="phrase-line"><strong>Empathy phrases:</strong> ${escapeHtml(empathyList)}</p>
+        <p class="phrase-line"><strong>Hedging phrases:</strong> ${escapeHtml(hedgeList)}</p>
+        <hr class="divider">
+        ${grammarHtml}
+    `;
+}
+
+if (transcriptPayload && transcriptPayload.transcript) {
+    document.getElementById("result").innerText = transcriptPayload.transcript;
+    document.getElementById("analyzeBtn").style.display = "block";
+}
+
+if (rawAnalysis) {
+    try {
+        const analysisData = JSON.parse(rawAnalysis);
+        if (analysisData.transcript && (!transcriptPayload || !transcriptPayload.transcript)) {
+            document.getElementById("result").innerText = analysisData.transcript;
+        }
+        renderAnalysis(analysisData);
+        document.getElementById("analyzeBtn").innerText = "Re-analyze Communication";
+    } catch (e) {
+        console.error(e);
+    }
+}
+
+async function runAnalysis() {
+    const analyzeBtn = document.getElementById("analyzeBtn");
+    const errorEl = document.getElementById("analyzeError");
+
+    if (!transcriptPayload || !transcriptPayload.transcript) {
+        errorEl.innerText = "No transcript available to analyze.";
+        return;
+    }
+
+    errorEl.innerText = "";
+    analyzeBtn.disabled = true;
+    analyzeBtn.innerText = "Analyzing...";
+
+    try {
+        const response = await fetch("/api/analyze", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(transcriptPayload)
+        });
+
+        const rawText = await response.text();
+        let data = {};
+        try {
+            data = rawText ? JSON.parse(rawText) : {};
+        } catch {
+            data = {};
         }
 
-        function copyText() {
-            const text = document.getElementById("result").innerText;
-            navigator.clipboard.writeText(text);
-            alert("Transcript copied!");
+        if (!response.ok) {
+            throw new Error(data.error || rawText || "Analysis failed.");
         }
-    </script>
+
+        sessionStorage.setItem("analysisResult", JSON.stringify(data.analysis));
+        renderAnalysis(data.analysis);
+        analyzeBtn.disabled = false;
+        analyzeBtn.innerText = "Re-analyze Communication";
+    } catch (err) {
+        errorEl.innerText = err.message || "Something went wrong during analysis.";
+        analyzeBtn.disabled = false;
+        analyzeBtn.innerText = "Analyze Communication →";
+    }
+}
+
+function copyText() {
+    const text = document.getElementById("result").innerText;
+    navigator.clipboard.writeText(text);
+    alert("Transcript copied!");
+}
+</script>
 
 </body>
-
 </html>
