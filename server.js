@@ -70,15 +70,6 @@ Split the transcript into individual sentences, and estimate the speaking pace i
 const analysisSchema = {
     type: Type.OBJECT,
     properties: {
-        transcript: {
-            type: Type.STRING,
-            description: "Full verbatim transcript of the audio recording."
-        },
-        sentences: {
-            type: Type.ARRAY,
-            items: { type: Type.STRING },
-            description: "Transcript split into individual sentences."
-        },
         grammar_issues: {
             type: Type.ARRAY,
             description: "Grammar, phrasing, or clarity issues found in the transcript.",
@@ -92,30 +83,6 @@ const analysisSchema = {
                 },
                 required: ["rule_id", "message", "context", "suggestion"]
             }
-        },
-        empathy: {
-            type: Type.OBJECT,
-            properties: {
-                count: { type: Type.INTEGER },
-                phrases_found: { type: Type.ARRAY, items: { type: Type.STRING } },
-                score: {
-                    type: Type.NUMBER,
-                    description: "Empathy score between 0 and 1 (empathy count divided by total sentences)."
-                }
-            },
-            required: ["count", "phrases_found", "score"]
-        },
-        hedging_confidence: {
-            type: Type.OBJECT,
-            properties: {
-                hedge_count: { type: Type.INTEGER },
-                phrases_found: { type: Type.ARRAY, items: { type: Type.STRING } },
-                confidence_score: {
-                    type: Type.NUMBER,
-                    description: "Confidence score between 0 and 1: 1 - (hedge_count / total_sentences)."
-                }
-            },
-            required: ["hedge_count", "phrases_found", "confidence_score"]
         },
         delivery_metrics: {
             type: Type.OBJECT,
@@ -188,24 +155,17 @@ const analysisSchema = {
         }
     },
     required: [
-        "transcript",
-        "sentences",
         "grammar_issues",
-        "empathy",
-        "hedging_confidence",
         "delivery_metrics",
         "pyramid_feedback"
     ]
 };
 
-const ANALYSIS_PROMPT = `You are an expert speech transcriber and communication coach.
-Listen carefully to the attached audio recording and perform the following:
-1. Transcribe the audio verbatim and split it into sentences.
-2. Identify any grammar or phrasing issues (with rule_id, message, context, and suggestion).
-3. Detect empathy/politeness phrases (e.g., "I understand", "sorry to hear", "let me help", "thank you") and compute empathy.score = clamp(count / max(sentences.length, 1), 0, 1).
-4. Detect hedging/uncertainty phrases (e.g., "maybe", "I think", "sort of", "kind of", "perhaps", "probably") and compute confidence_score = clamp(1 - (hedge_count / max(sentences.length, 1)), 0, 1).
-5. Count filler words (e.g., "um", "uh", "like", "you know"), profane words, and estimate speaking pace in words per minute (estimated_wpm).
-6. Evaluate the communication using the Pyramid Principle across four dimensions (each scored 0-10):
+const ANALYSIS_PROMPT = `You are an expert communication coach.
+Analyze the provided speech transcript and perform the following:
+1. Identify any grammar or phrasing issues (with rule_id, message, context, and suggestion).
+2. Count filler words (e.g., "um", "uh", "like", "you know", "er") and profane words.
+3. Evaluate the communication using the Pyramid Principle across four dimensions (each scored 0-10):
    - main_message: Is the core takeaway or recommendation stated clearly up front?
    - structure: Are supporting points logically grouped with clear transitions?
    - arguments: Are the claims coherent and persuasive?
@@ -231,27 +191,22 @@ const MODEL_FALLBACKS = [
 async function generateWithFallback(params) {
     let lastError;
     for (const model of MODEL_FALLBACKS) {
-        for (let attempt = 1; attempt <= 2; attempt++) {
-            try {
-                return await ai.models.generateContent({ ...params, model });
-            } catch (err) {
-                lastError = err;
-                const status = err?.status || err?.code;
-                const msg = String(err?.message || "");
-                const isFallbackable =
-                    status === 503 ||
-                    status === 429 ||
-                    status === 404 ||
-                    msg.includes("UNAVAILABLE") ||
-                    msg.includes("high demand") ||
-                    msg.includes("NOT_FOUND");
+        try {
+            return await ai.models.generateContent({ ...params, model });
+        } catch (err) {
+            lastError = err;
+            const status = err?.status || err?.code;
+            const msg = String(err?.message || "");
+            const isFallbackable =
+                status === 503 ||
+                status === 429 ||
+                status === 404 ||
+                msg.includes("UNAVAILABLE") ||
+                msg.includes("high demand") ||
+                msg.includes("NOT_FOUND");
 
-                if (!isFallbackable) {
-                    throw err;
-                }
-                if (attempt === 1) {
-                    await new Promise((r) => setTimeout(r, 800));
-                }
+            if (!isFallbackable) {
+                throw err;
             }
         }
     }

@@ -50,6 +50,18 @@
                 </button>
             </div>
 
+            <button id="appendRecordBtn" class="record-btn append-record-btn" type="button" onclick="toggleAppendRecording()">
+                🎙 Add More Live Audio
+            </button>
+
+            <div id="appendLiveBox" class="live-box" style="display:none;">
+                <div class="live-header">
+                    <span class="live-status">● Recording more...</span>
+                    <span id="appendLiveTimer">00:00</span>
+                </div>
+                <div id="appendLiveTranscript" class="live-transcript">Start speaking...</div>
+            </div>
+
             <p id="analyzeError" class="error"></p>
 
             <div id="metricsSection" style="display:none;">
@@ -110,8 +122,11 @@
                         if (file) {
                             const url = URL.createObjectURL(file);
                             const name = (file.name || "").toLowerCase();
-                            const isVideo = (file.type && file.type.startsWith("video/")) ||
-                                name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".mov");
+                            const isAudio = file.type && file.type.startsWith("audio/");
+                            const isVideo = !isAudio && (
+                                (file.type && file.type.startsWith("video/")) ||
+                                name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".mov")
+                            );
 
                             const player = document.getElementById(isVideo ? "videoPlayer" : "audioPlayer");
                             player.src = url;
@@ -286,6 +301,229 @@
             const text = document.getElementById("result").innerText;
             navigator.clipboard.writeText(text);
             alert("Transcript copied!");
+        }
+
+        let appendRecording = false;
+        let appendSpeechFallback = false;
+        let appendRecognition = null;
+        let appendRecorder = null;
+        let appendStream = null;
+        let appendChunks = [];
+        let appendFinalText = "";
+        let appendInterimText = "";
+        let appendStartTime = 0;
+        let appendTimer = null;
+
+        function formatAppendElapsed(ms) {
+            const totalSec = Math.floor(ms / 1000);
+            const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
+            const secs = String(totalSec % 60).padStart(2, "0");
+            return `${mins}:${secs}`;
+        }
+
+        async function toggleAppendRecording() {
+            if (appendRecording) {
+                await stopAppendRecording();
+            } else {
+                await startAppendRecording();
+            }
+        }
+
+        async function startAppendRecording() {
+            const errorEl = document.getElementById("analyzeError");
+            const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+            errorEl.innerText = "";
+            appendFinalText = "";
+            appendInterimText = "";
+            appendChunks = [];
+            appendSpeechFallback = !SpeechRec;
+
+            try {
+                appendStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            } catch {
+                errorEl.innerText = "Microphone access was denied or unavailable.";
+                return;
+            }
+
+            appendRecording = true;
+            appendStartTime = Date.now();
+
+            const btn = document.getElementById("appendRecordBtn");
+            const liveBox = document.getElementById("appendLiveBox");
+            const liveTextEl = document.getElementById("appendLiveTranscript");
+            const timerEl = document.getElementById("appendLiveTimer");
+            const analyzeBtn = document.getElementById("analyzeBtn");
+
+            btn.classList.add("recording");
+            btn.innerText = "⏹ Stop & Append";
+            analyzeBtn.disabled = true;
+            liveBox.style.display = "block";
+            liveTextEl.innerText = appendSpeechFallback
+                ? "Recording audio (Gemini will transcribe when you stop)..."
+                : "Start speaking...";
+            timerEl.innerText = "00:00";
+
+            appendTimer = setInterval(() => {
+                timerEl.innerText = formatAppendElapsed(Date.now() - appendStartTime);
+            }, 500);
+
+            appendRecorder = new MediaRecorder(appendStream);
+            appendRecorder.ondataavailable = (e) => {
+                if (e.data && e.data.size > 0) appendChunks.push(e.data);
+            };
+            appendRecorder.start(250);
+
+            if (SpeechRec) {
+                appendRecognition = new SpeechRec();
+                appendRecognition.continuous = true;
+                appendRecognition.interimResults = true;
+                appendRecognition.lang = "en-US";
+
+                appendRecognition.onresult = (event) => {
+                    let interim = "";
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const text = event.results[i][0].transcript;
+                        if (event.results[i].isFinal) {
+                            appendFinalText += (appendFinalText ? " " : "") + text.trim();
+                        } else {
+                            interim += text;
+                        }
+                    }
+                    appendInterimText = interim.trim();
+                    liveTextEl.innerText = [appendFinalText, appendInterimText].filter(Boolean).join(" ") || "Listening...";
+                };
+
+                appendRecognition.onerror = (event) => {
+                    if (event.error === "network" || event.error === "service-not-allowed") {
+                        appendSpeechFallback = true;
+                        liveTextEl.innerText = "Live captions unavailable in this browser — recording audio for Gemini transcription...";
+                        try {
+                            appendRecognition.onend = null;
+                            appendRecognition.stop();
+                        } catch {}
+                    } else if (event.error !== "no-speech" && event.error !== "aborted") {
+                        errorEl.innerText = `Speech recognition error: ${event.error}`;
+                    }
+                };
+
+                appendRecognition.onend = () => {
+                    if (appendRecording && !appendSpeechFallback) {
+                        try { appendRecognition.start(); } catch {}
+                    }
+                };
+
+                try {
+                    appendRecognition.start();
+                } catch {
+                    appendSpeechFallback = true;
+                    liveTextEl.innerText = "Recording audio (Gemini will transcribe when you stop)...";
+                }
+            }
+        }
+
+        async function stopAppendRecording() {
+            appendRecording = false;
+            clearInterval(appendTimer);
+
+            const btn = document.getElementById("appendRecordBtn");
+            const errorEl = document.getElementById("analyzeError");
+            const analyzeBtn = document.getElementById("analyzeBtn");
+
+            btn.disabled = true;
+            btn.innerText = "Appending...";
+
+            if (appendRecognition) {
+                try {
+                    appendRecognition.onend = null;
+                    appendRecognition.stop();
+                } catch {}
+            }
+
+            const audioBlob = await new Promise((resolve) => {
+                if (!appendRecorder || appendRecorder.state === "inactive") {
+                    return resolve(new Blob(appendChunks, { type: "audio/webm" }));
+                }
+                appendRecorder.onstop = () => {
+                    resolve(new Blob(appendChunks, { type: appendRecorder.mimeType || "audio/webm" }));
+                };
+                appendRecorder.stop();
+            });
+
+            if (appendStream) {
+                appendStream.getTracks().forEach((t) => t.stop());
+            }
+
+            let newText = [appendFinalText, appendInterimText].filter(Boolean).join(" ").trim();
+            let newSentences = [];
+            let newWpm = 0;
+
+            if (newText) {
+                const durationMin = Math.max((Date.now() - appendStartTime) / 60000, 0.05);
+                const words = newText.split(/\s+/).filter(Boolean).length;
+                newWpm = Math.round(words / durationMin);
+                newSentences = newText.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+            } else {
+                try {
+                    btn.innerText = "Transcribing with Gemini...";
+                    const formData = new FormData();
+                    formData.append("audio", new File([audioBlob], "more-audio.webm", { type: audioBlob.type || "audio/webm" }));
+                    const res = await fetch("/api/transcribe", { method: "POST", body: formData });
+                    const rawText = await res.text();
+                    const data = rawText ? JSON.parse(rawText) : {};
+                    if (!res.ok) throw new Error(data.error || "Transcription failed.");
+                    newText = (data.transcript || "").trim();
+                    newSentences = Array.isArray(data.sentences) ? data.sentences : [];
+                    newWpm = data.estimated_wpm || 0;
+                } catch (err) {
+                    errorEl.innerText = err.message || "Failed to transcribe additional audio.";
+                    btn.classList.remove("recording");
+                    btn.disabled = false;
+                    btn.innerText = "🎙 Add More Live Audio";
+                    analyzeBtn.disabled = false;
+                    return;
+                }
+            }
+
+            btn.classList.remove("recording");
+            btn.disabled = false;
+            btn.innerText = "🎙 Add More Live Audio";
+            document.getElementById("appendLiveBox").style.display = "none";
+            analyzeBtn.disabled = false;
+
+            if (!newText) {
+                errorEl.innerText = "No new speech was detected.";
+                return;
+            }
+
+            const existingText = (transcriptPayload && transcriptPayload.transcript) ? transcriptPayload.transcript.trim() : "";
+            const existingSentences = (transcriptPayload && Array.isArray(transcriptPayload.sentences))
+                ? transcriptPayload.sentences
+                : [];
+            const existingWpm = (transcriptPayload && transcriptPayload.estimated_wpm) ? transcriptPayload.estimated_wpm : 0;
+
+            const combinedTranscript = [existingText, newText].filter(Boolean).join(" ").trim();
+            const combinedSentences = [
+                ...existingSentences,
+                ...(newSentences.length ? newSentences : [newText])
+            ];
+            const combinedWpm = existingWpm && newWpm
+                ? Math.round((existingWpm + newWpm) / 2)
+                : (newWpm || existingWpm);
+
+            transcriptPayload = {
+                transcript: combinedTranscript,
+                sentences: combinedSentences,
+                estimated_wpm: combinedWpm
+            };
+
+            document.getElementById("result").innerText = combinedTranscript;
+            sessionStorage.setItem("transcriptData", JSON.stringify(transcriptPayload));
+            sessionStorage.removeItem("analysisResult");
+
+            document.getElementById("metricsSection").style.display = "none";
+            analyzeBtn.style.display = "block";
+            analyzeBtn.innerText = "Analyze Communication →";
         }
     </script>
 

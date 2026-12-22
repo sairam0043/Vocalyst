@@ -221,6 +221,10 @@ h1 {
     background: #dce9fc;
 }
 
+.append-record-btn {
+    margin-top: 12px;
+}
+
 .record-btn.recording {
     background: #dc2626;
     color: #ffffff;
