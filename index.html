@@ -1,263 +1,536 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>AudioText - Audio & Video to Text & AI Feedback</title>
-<link rel="stylesheet" href="style.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AudioText - Audio & Video to Text & AI Feedback</title>
+    <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
 
-<div class="container">
-    <nav class="navbar">
-        <div class="logo">🎙 AudioText</div>
-        <span>AI Speech & Communication Analyzer</span>
-    </nav>
+    <div class="container">
+        <nav class="navbar">
+            <div class="logo">🎙 AudioText</div>
+            <span>AI Speech & Communication Analyzer</span>
+        </nav>
 
-    <section class="upload-card">
-        <div class="icon">♫</div>
+        <section class="upload-card">
+            <div class="icon">♫</div>
 
-        <h1>Audio & Video to Text</h1>
-        <p class="description">
-            Upload an audio or video recording to transcribe it into text and get
-            AI-powered grammar, empathy, confidence, and Pyramid Principle feedback.
-        </p>
+            <h1>Audio & Video to Text</h1>
+            <p class="description">
+                Upload an audio or video recording to transcribe it into text and get
+                AI-powered grammar, empathy, confidence, and Pyramid Principle feedback.
+            </p>
 
-        <label for="audioFile" class="upload-area">
-            <div class="upload-icon">☁</div>
-            <h3>Upload your audio or video</h3>
-            <p>Large videos are automatically converted to compact audio in your browser</p>
-            <span class="format">MP3 · WAV · MP4 · WEBM · MOV</span>
-        </label>
+            <label for="audioFile" class="upload-area">
+                <div class="upload-icon">☁</div>
+                <h3>Upload your audio or video</h3>
+                <p>Large videos are automatically converted to compact audio in your browser</p>
+                <span class="format">MP3 · WAV · MP4 · WEBM · MOV</span>
+            </label>
 
-        <input type="file" id="audioFile" accept=".mp3,.wav,.mp4,.webm,.mov,audio/mpeg,audio/wav,video/mp4,video/webm,video/quicktime" hidden>
+            <input type="file" id="audioFile"
+                accept=".mp3,.wav,.mp4,.webm,.mov,audio/mpeg,audio/wav,video/mp4,video/webm,video/quicktime" hidden>
 
-        <div id="fileDetails" class="file-details" style="display:none">
-            <span id="fileIcon">🎵</span>
-            <div>
-                <strong id="fileName"></strong>
-                <small id="fileSize"></small>
+            <div id="fileDetails" class="file-details" style="display:none">
+                <span id="fileIcon">🎵</span>
+                <div>
+                    <strong id="fileName"></strong>
+                    <small id="fileSize"></small>
+                </div>
+                <button type="button" onclick="removeFile()">✕</button>
             </div>
-            <button type="button" onclick="removeFile()">✕</button>
-        </div>
 
-        <p id="error" class="error"></p>
+            <div class="or-divider"><span>OR</span></div>
 
-        <button id="submitBtn" class="submit-btn" onclick="submitAudio()">
-            Transcribe Audio →
-        </button>
+            <input type="url" id="youtubeUrl" class="youtube-input"
+                placeholder="Paste a public YouTube link (e.g. https://youtu.be/...)">
 
-        <p class="footer">
-            Powered by Gemini Multimodal AI
-        </p>
-    </section>
-</div>
+            <div class="or-divider"><span>OR</span></div>
 
-<script>
-const SUPPORTED_EXTS = [".mp3", ".wav", ".mp4", ".webm", ".mov"];
-const VIDEO_EXTS = [".mp4", ".webm", ".mov"];
-const DIRECT_UPLOAD_LIMIT = 4 * 1024 * 1024; // Keep under Vercel's ~4.5 MB serverless limit
-const MAX_LOCAL_FILE_SIZE = 200 * 1024 * 1024;
+            <button id="recordBtn" type="button" class="record-btn" onclick="toggleLiveRecording()">
+                🎙 Record Live Mic
+            </button>
 
-let selectedFile = null;
+            <div id="liveBox" class="live-box" style="display:none;">
+                <div class="live-header">
+                    <span id="liveStatus" class="live-status">● Listening...</span>
+                    <span id="liveTimer">00:00</span>
+                </div>
+                <div id="liveTranscript" class="live-transcript">Start speaking...</div>
+            </div>
 
-const audioInput = document.getElementById("audioFile");
-const errorEl = document.getElementById("error");
-const submitBtn = document.getElementById("submitBtn");
+            <p id="error" class="error"></p>
 
-function getExtension(name) {
-    const idx = name.lastIndexOf(".");
-    return idx >= 0 ? name.slice(idx).toLowerCase() : "";
-}
+            <button id="submitBtn" class="submit-btn" onclick="submitAudio()">
+                Transcribe Audio →
+            </button>
 
-function isVideoFile(file) {
-    return file.type.startsWith("video/") || VIDEO_EXTS.includes(getExtension(file.name));
-}
+            <p class="footer">
+                Powered by Gemini Multimodal AI
+            </p>
+        </section>
+    </div>
 
-audioInput.addEventListener("change", function() {
-    const file = this.files[0];
-    if (!file) return;
+    <script>
+        const SUPPORTED_EXTS = [".mp3", ".wav", ".mp4", ".webm", ".mov"];
+        const VIDEO_EXTS = [".mp4", ".webm", ".mov"];
+        const DIRECT_UPLOAD_LIMIT = 4 * 1024 * 1024; // Keep under Vercel's ~4.5 MB serverless limit
+        const MAX_LOCAL_FILE_SIZE = 200 * 1024 * 1024;
 
-    const ext = getExtension(file.name);
-    if (!SUPPORTED_EXTS.includes(ext)) {
-        errorEl.innerText = "Please select an MP3, WAV, MP4, WEBM, or MOV file.";
-        this.value = "";
-        return;
-    }
+        let selectedFile = null;
 
-    if (file.size > MAX_LOCAL_FILE_SIZE) {
-        errorEl.innerText = "File size must be 200 MB or smaller.";
-        this.value = "";
-        return;
-    }
+        const audioInput = document.getElementById("audioFile");
+        const errorEl = document.getElementById("error");
+        const submitBtn = document.getElementById("submitBtn");
 
-    selectedFile = file;
-
-    errorEl.innerText = "";
-    document.getElementById("fileDetails").style.display = "flex";
-    document.getElementById("fileIcon").innerText = isVideoFile(file) ? "🎬" : "🎵";
-    document.getElementById("fileName").innerText = file.name;
-    document.getElementById("fileSize").innerText =
-        (file.size / (1024 * 1024)).toFixed(2) + " MB";
-});
-
-function removeFile() {
-    selectedFile = null;
-    audioInput.value = "";
-    document.getElementById("fileDetails").style.display = "none";
-    errorEl.innerText = "";
-}
-
-function encodeWav(samples, sampleRate) {
-    const buffer = new ArrayBuffer(44 + samples.length * 2);
-    const view = new DataView(buffer);
-
-    function writeString(offset, str) {
-        for (let i = 0; i < str.length; i++) {
-            view.setUint8(offset + i, str.charCodeAt(i));
+        function getExtension(name) {
+            const idx = name.lastIndexOf(".");
+            return idx >= 0 ? name.slice(idx).toLowerCase() : "";
         }
-    }
 
-    writeString(0, "RIFF");
-    view.setUint32(4, 36 + samples.length * 2, true);
-    writeString(8, "WAVE");
-    writeString(12, "fmt ");
-    view.setUint32(16, 16, true); // PCM chunk size
-    view.setUint16(20, 1, true);  // PCM format
-    view.setUint16(22, 1, true);  // Mono
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate * 2, true);
-    view.setUint16(32, 2, true);  // Block align
-    view.setUint16(34, 16, true); // 16-bit
-    writeString(36, "data");
-    view.setUint32(40, samples.length * 2, true);
+        function isVideoFile(file) {
+            return file.type.startsWith("video/") || VIDEO_EXTS.includes(getExtension(file.name));
+        }
 
-    let offset = 44;
-    for (let i = 0; i < samples.length; i++, offset += 2) {
-        const s = Math.max(-1, Math.min(1, samples[i]));
-        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
-    }
+        audioInput.addEventListener("change", function () {
+            const file = this.files[0];
+            if (!file) return;
 
-    return new Blob([buffer], { type: "audio/wav" });
-}
-
-async function extractCompactWav(file) {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx || !window.OfflineAudioContext) {
-        throw new Error("Your browser does not support audio extraction. Please upload a smaller file (< 4 MB).");
-    }
-
-    const ctx = new AudioCtx();
-    try {
-        const arrayBuffer = await file.arrayBuffer();
-        const decoded = await ctx.decodeAudioData(arrayBuffer);
-
-        // Use 16 kHz for clips <= ~2 min, 8 kHz for longer clips so WAV stays under ~4.3 MB.
-        const targetRate = decoded.duration <= 125 ? 16000 : 8000;
-        const frameCount = Math.max(1, Math.ceil(decoded.duration * targetRate));
-
-        const offline = new OfflineAudioContext(1, frameCount, targetRate);
-        const source = offline.createBufferSource();
-        source.buffer = decoded;
-        source.connect(offline.destination);
-        source.start(0);
-
-        const rendered = await offline.startRendering();
-        const wavBlob = encodeWav(rendered.getChannelData(0), targetRate);
-        const baseName = file.name.replace(/\.[^.]+$/, "");
-        return new File([wavBlob], `${baseName}.wav`, { type: "audio/wav" });
-    } finally {
-        await ctx.close().catch(() => {});
-    }
-}
-
-function saveAudioToIndexedDB(file) {
-    return new Promise((resolve) => {
-        if (!window.indexedDB) return resolve();
-        const req = indexedDB.open("AudioTextDB", 1);
-        req.onupgradeneeded = () => {
-            if (!req.result.objectStoreNames.contains("files")) {
-                req.result.createObjectStore("files");
+            const ext = getExtension(file.name);
+            if (!SUPPORTED_EXTS.includes(ext)) {
+                errorEl.innerText = "Please select an MP3, WAV, MP4, WEBM, or MOV file.";
+                this.value = "";
+                return;
             }
-        };
-        req.onsuccess = () => {
-            try {
-                const tx = req.result.transaction("files", "readwrite");
-                tx.objectStore("files").put(file, "currentAudio");
-                tx.oncomplete = () => resolve();
-                tx.onerror = () => resolve();
-            } catch {
-                resolve();
+
+            if (file.size > MAX_LOCAL_FILE_SIZE) {
+                errorEl.innerText = "File size must be 200 MB or smaller.";
+                this.value = "";
+                return;
             }
-        };
-        req.onerror = () => resolve();
-    });
-}
 
-async function submitAudio() {
-    if (!selectedFile) {
-        errorEl.innerText = "Please upload an audio or video file first.";
-        return;
-    }
+            selectedFile = file;
 
-    errorEl.innerText = "";
-    submitBtn.disabled = true;
-
-    try {
-        let uploadFile = selectedFile;
-        if (isVideoFile(selectedFile) || selectedFile.size > DIRECT_UPLOAD_LIMIT) {
-            submitBtn.innerText = isVideoFile(selectedFile)
-                ? "Extracting audio from video..."
-                : "Compressing audio...";
-            uploadFile = await extractCompactWav(selectedFile);
-        }
-
-        if (uploadFile.size > 4.4 * 1024 * 1024) {
-            throw new Error("Audio is too long for serverless upload (max ~4.5 minutes on Vercel).");
-        }
-
-        submitBtn.innerText = "Transcribing...";
-
-        const formData = new FormData();
-        formData.append("audio", uploadFile);
-
-        const response = await fetch("/api/transcribe", {
-            method: "POST",
-            body: formData
+            errorEl.innerText = "";
+            document.getElementById("fileDetails").style.display = "flex";
+            document.getElementById("fileIcon").innerText = isVideoFile(file) ? "🎬" : "🎵";
+            document.getElementById("fileName").innerText = file.name;
+            document.getElementById("fileSize").innerText =
+                (file.size / (1024 * 1024)).toFixed(2) + " MB";
         });
 
-        const rawText = await response.text();
-        let data = {};
-        try {
-            data = rawText ? JSON.parse(rawText) : {};
-        } catch {
-            data = {};
+        function removeFile() {
+            selectedFile = null;
+            audioInput.value = "";
+            document.getElementById("fileDetails").style.display = "none";
+            errorEl.innerText = "";
         }
 
-        if (!response.ok) {
-            if (response.status === 413) {
-                throw new Error("File is too large for serverless upload (limit ~4.5 MB on Vercel).");
+        function encodeWav(samples, sampleRate) {
+            const buffer = new ArrayBuffer(44 + samples.length * 2);
+            const view = new DataView(buffer);
+
+            function writeString(offset, str) {
+                for (let i = 0; i < str.length; i++) {
+                    view.setUint8(offset + i, str.charCodeAt(i));
+                }
             }
-            throw new Error(data.error || rawText || "Transcription failed.");
+
+            writeString(0, "RIFF");
+            view.setUint32(4, 36 + samples.length * 2, true);
+            writeString(8, "WAVE");
+            writeString(12, "fmt ");
+            view.setUint32(16, 16, true); // PCM chunk size
+            view.setUint16(20, 1, true);  // PCM format
+            view.setUint16(22, 1, true);  // Mono
+            view.setUint32(24, sampleRate, true);
+            view.setUint32(28, sampleRate * 2, true);
+            view.setUint16(32, 2, true);  // Block align
+            view.setUint16(34, 16, true); // 16-bit
+            writeString(36, "data");
+            view.setUint32(40, samples.length * 2, true);
+
+            let offset = 44;
+            for (let i = 0; i < samples.length; i++, offset += 2) {
+                const s = Math.max(-1, Math.min(1, samples[i]));
+                view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+            }
+
+            return new Blob([buffer], { type: "audio/wav" });
         }
 
-        await saveAudioToIndexedDB(selectedFile);
-        sessionStorage.setItem("audioFileName", selectedFile.name);
-        sessionStorage.setItem("transcriptData", JSON.stringify({
-            transcript: data.transcript,
-            sentences: data.sentences,
-            estimated_wpm: data.estimated_wpm
-        }));
-        sessionStorage.removeItem("analysisResult");
+        async function extractCompactWav(file) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx || !window.OfflineAudioContext) {
+                throw new Error("Your browser does not support audio extraction. Please upload a smaller file (< 4 MB).");
+            }
 
-        window.location.href = "transcription.html";
-    } catch (err) {
-        errorEl.innerText = err.message || "Something went wrong. Please try again.";
-        submitBtn.disabled = false;
-        submitBtn.innerText = "Transcribe Audio →";
-    }
-}
-</script>
+            const ctx = new AudioCtx();
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const decoded = await ctx.decodeAudioData(arrayBuffer);
+
+                // Use 16 kHz for clips <= ~2 min, 8 kHz for longer clips so WAV stays under ~4.3 MB.
+                const targetRate = decoded.duration <= 125 ? 16000 : 8000;
+                const frameCount = Math.max(1, Math.ceil(decoded.duration * targetRate));
+
+                const offline = new OfflineAudioContext(1, frameCount, targetRate);
+                const source = offline.createBufferSource();
+                source.buffer = decoded;
+                source.connect(offline.destination);
+                source.start(0);
+
+                const rendered = await offline.startRendering();
+                const wavBlob = encodeWav(rendered.getChannelData(0), targetRate);
+                const baseName = file.name.replace(/\.[^.]+$/, "");
+                return new File([wavBlob], `${baseName}.wav`, { type: "audio/wav" });
+            } finally {
+                await ctx.close().catch(() => { });
+            }
+        }
+
+        function saveAudioToIndexedDB(file) {
+            return new Promise((resolve) => {
+                if (!window.indexedDB) return resolve();
+                const req = indexedDB.open("AudioTextDB", 1);
+                req.onupgradeneeded = () => {
+                    if (!req.result.objectStoreNames.contains("files")) {
+                        req.result.createObjectStore("files");
+                    }
+                };
+                req.onsuccess = () => {
+                    try {
+                        const tx = req.result.transaction("files", "readwrite");
+                        tx.objectStore("files").put(file, "currentAudio");
+                        tx.oncomplete = () => resolve();
+                        tx.onerror = () => resolve();
+                    } catch {
+                        resolve();
+                    }
+                };
+                req.onerror = () => resolve();
+            });
+        }
+
+        async function submitAudio() {
+            const ytUrl = document.getElementById("youtubeUrl").value.trim();
+
+            if (!selectedFile && !ytUrl) {
+                errorEl.innerText = "Please upload an audio/video file or paste a YouTube link.";
+                return;
+            }
+
+            errorEl.innerText = "";
+            submitBtn.disabled = true;
+
+            try {
+                let response;
+
+                if (selectedFile) {
+                    let uploadFile = selectedFile;
+                    if (isVideoFile(selectedFile) || selectedFile.size > DIRECT_UPLOAD_LIMIT) {
+                        submitBtn.innerText = isVideoFile(selectedFile)
+                            ? "Extracting audio from video..."
+                            : "Compressing audio...";
+                        uploadFile = await extractCompactWav(selectedFile);
+                    }
+
+                    if (uploadFile.size > 4.4 * 1024 * 1024) {
+                        throw new Error("Audio is too long for serverless upload (max ~4.5 minutes on Vercel).");
+                    }
+
+                    submitBtn.innerText = "Transcribing...";
+
+                    const formData = new FormData();
+                    formData.append("audio", uploadFile);
+
+                    response = await fetch("/api/transcribe", {
+                        method: "POST",
+                        body: formData
+                    });
+                } else {
+                    submitBtn.innerText = "Transcribing YouTube video...";
+                    response = await fetch("/api/transcribe-youtube", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ url: ytUrl })
+                    });
+                }
+
+                const rawText = await response.text();
+                let data = {};
+                try {
+                    data = rawText ? JSON.parse(rawText) : {};
+                } catch {
+                    data = {};
+                }
+
+                if (!response.ok) {
+                    if (response.status === 413) {
+                        throw new Error("File is too large for serverless upload (limit ~4.5 MB on Vercel).");
+                    }
+                    throw new Error(data.error || rawText || "Transcription failed.");
+                }
+
+                if (selectedFile) {
+                    await saveAudioToIndexedDB(selectedFile);
+                    sessionStorage.setItem("audioFileName", selectedFile.name);
+                    sessionStorage.removeItem("youtubeId");
+                } else {
+                    sessionStorage.setItem("audioFileName", data.fileName || "YouTube Video");
+                    sessionStorage.setItem("youtubeId", data.youtubeId || "");
+                }
+
+                sessionStorage.setItem("transcriptData", JSON.stringify({
+                    transcript: data.transcript,
+                    sentences: data.sentences,
+                    estimated_wpm: data.estimated_wpm
+                }));
+                sessionStorage.removeItem("analysisResult");
+
+                window.location.href = "transcription.html";
+            } catch (err) {
+                errorEl.innerText = err.message || "Something went wrong. Please try again.";
+                submitBtn.disabled = false;
+                submitBtn.innerText = "Transcribe Audio →";
+            }
+        }
+
+        let isRecording = false;
+        let recognition = null;
+        let mediaRecorder = null;
+        let mediaStream = null;
+        let recordedChunks = [];
+        let finalTranscript = "";
+        let interimTranscript = "";
+        let recordingStartTime = 0;
+        let timerInterval = null;
+
+        function formatElapsed(ms) {
+            const totalSec = Math.floor(ms / 1000);
+            const mins = String(Math.floor(totalSec / 60)).padStart(2, "0");
+            const secs = String(totalSec % 60).padStart(2, "0");
+            return `${mins}:${secs}`;
+        }
+
+        async function toggleLiveRecording() {
+            if (isRecording) {
+                await stopLiveRecording();
+            } else {
+                await startLiveRecording();
+            }
+        }
+
+        let speechFallback = false;
+
+        async function startLiveRecording() {
+            const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+            errorEl.innerText = "";
+            finalTranscript = "";
+            interimTranscript = "";
+            recordedChunks = [];
+            speechFallback = !SpeechRec;
+
+            try {
+                mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            } catch (err) {
+                errorEl.innerText = "Microphone access was denied or unavailable.";
+                return;
+            }
+
+            isRecording = true;
+            recordingStartTime = Date.now();
+
+            const recordBtn = document.getElementById("recordBtn");
+            const liveBox = document.getElementById("liveBox");
+            const liveTranscriptEl = document.getElementById("liveTranscript");
+            const liveTimerEl = document.getElementById("liveTimer");
+
+            recordBtn.classList.add("recording");
+            recordBtn.innerText = "⏹ Stop & Continue →";
+            submitBtn.disabled = true;
+            liveBox.style.display = "block";
+            liveTranscriptEl.innerText = speechFallback
+                ? "Recording audio (Gemini will transcribe when you stop)..."
+                : "Start speaking...";
+            liveTimerEl.innerText = "00:00";
+
+            timerInterval = setInterval(() => {
+                liveTimerEl.innerText = formatElapsed(Date.now() - recordingStartTime);
+            }, 500);
+
+            mediaRecorder = new MediaRecorder(mediaStream);
+            mediaRecorder.ondataavailable = (e) => {
+                if (e.data && e.data.size > 0) {
+                    recordedChunks.push(e.data);
+                }
+            };
+            mediaRecorder.start(250);
+
+            if (SpeechRec) {
+                recognition = new SpeechRec();
+                recognition.continuous = true;
+                recognition.interimResults = true;
+                recognition.lang = "en-US";
+
+                recognition.onresult = (event) => {
+                    let interim = "";
+                    for (let i = event.resultIndex; i < event.results.length; i++) {
+                        const text = event.results[i][0].transcript;
+                        if (event.results[i].isFinal) {
+                            finalTranscript += (finalTranscript ? " " : "") + text.trim();
+                        } else {
+                            interim += text;
+                        }
+                    }
+                    interimTranscript = interim.trim();
+                    const combined = [finalTranscript, interimTranscript].filter(Boolean).join(" ");
+                    liveTranscriptEl.innerText = combined || "Listening...";
+                };
+
+                recognition.onerror = (event) => {
+                    if (event.error === "network" || event.error === "service-not-allowed") {
+                        speechFallback = true;
+                        liveTranscriptEl.innerText = "Live captions unavailable in this browser — recording audio for Gemini transcription...";
+                        try {
+                            recognition.onend = null;
+                            recognition.stop();
+                        } catch {
+                            // Ignore
+                        }
+                    } else if (event.error !== "no-speech" && event.error !== "aborted") {
+                        errorEl.innerText = `Speech recognition error: ${event.error}`;
+                    }
+                };
+
+                recognition.onend = () => {
+                    // Chrome stops continuous recognition after pauses; restart while still recording.
+                    if (isRecording && !speechFallback) {
+                        try {
+                            recognition.start();
+                        } catch {
+                            // Ignore if already stopping
+                        }
+                    }
+                };
+
+                try {
+                    recognition.start();
+                } catch {
+                    speechFallback = true;
+                    liveTranscriptEl.innerText = "Recording audio (Gemini will transcribe when you stop)...";
+                }
+            }
+        }
+
+        async function stopLiveRecording() {
+            isRecording = false;
+            clearInterval(timerInterval);
+
+            const recordBtn = document.getElementById("recordBtn");
+            recordBtn.disabled = true;
+            recordBtn.innerText = "Saving recording...";
+
+            if (recognition) {
+                try {
+                    recognition.onend = null;
+                    recognition.stop();
+                } catch {
+                    // Ignore
+                }
+            }
+
+            const audioBlob = await new Promise((resolve) => {
+                if (!mediaRecorder || mediaRecorder.state === "inactive") {
+                    return resolve(new Blob(recordedChunks, { type: "audio/webm" }));
+                }
+                mediaRecorder.onstop = () => {
+                    resolve(new Blob(recordedChunks, { type: mediaRecorder.mimeType || "audio/webm" }));
+                };
+                mediaRecorder.stop();
+            });
+
+            if (mediaStream) {
+                mediaStream.getTracks().forEach((t) => t.stop());
+            }
+
+            const recordedFile = new File([audioBlob], "live-recording.webm", {
+                type: audioBlob.type || "audio/webm"
+            });
+
+            let transcript = [finalTranscript, interimTranscript].filter(Boolean).join(" ").trim();
+            let sentences = [];
+            let estimatedWpm = 0;
+
+            if (transcript) {
+                const durationMinutes = Math.max((Date.now() - recordingStartTime) / 60000, 0.05);
+                const wordCount = transcript.split(/\s+/).filter(Boolean).length;
+                estimatedWpm = Math.round(wordCount / durationMinutes);
+                sentences = transcript
+                    .split(/(?<=[.!?])\s+/)
+                    .map((s) => s.trim())
+                    .filter(Boolean);
+            } else {
+                // Fallback: transcribe the recorded mic audio with Gemini
+                try {
+                    recordBtn.innerText = "Transcribing recording with Gemini...";
+                    let uploadFile = recordedFile;
+                    if (recordedFile.size > DIRECT_UPLOAD_LIMIT) {
+                        uploadFile = await extractCompactWav(recordedFile);
+                    }
+                    const formData = new FormData();
+                    formData.append("audio", uploadFile);
+
+                    const response = await fetch("/api/transcribe", {
+                        method: "POST",
+                        body: formData
+                    });
+                    const rawText = await response.text();
+                    const data = rawText ? JSON.parse(rawText) : {};
+                    if (!response.ok) {
+                        throw new Error(data.error || "Transcription failed.");
+                    }
+                    transcript = data.transcript || "";
+                    sentences = Array.isArray(data.sentences) ? data.sentences : [];
+                    estimatedWpm = data.estimated_wpm || 0;
+                } catch (err) {
+                    errorEl.innerText = err.message || "Failed to transcribe recording.";
+                    recordBtn.classList.remove("recording");
+                    recordBtn.disabled = false;
+                    recordBtn.innerText = "🎙 Record Live Mic";
+                    submitBtn.disabled = false;
+                    return;
+                }
+            }
+
+            if (!transcript) {
+                errorEl.innerText = "No speech was detected. Please try recording again.";
+                recordBtn.classList.remove("recording");
+                recordBtn.disabled = false;
+                recordBtn.innerText = "🎙 Record Live Mic";
+                submitBtn.disabled = false;
+                return;
+            }
+
+            await saveAudioToIndexedDB(recordedFile);
+            sessionStorage.setItem("audioFileName", "Live Recording");
+            sessionStorage.removeItem("youtubeId");
+            sessionStorage.setItem("transcriptData", JSON.stringify({
+                transcript,
+                sentences: sentences.length ? sentences : [transcript],
+                estimated_wpm: estimatedWpm
+            }));
+            sessionStorage.removeItem("analysisResult");
+
+            window.location.href = "transcription.html";
+        }
+    </script>
 
 </body>
+
 </html>

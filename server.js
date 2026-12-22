@@ -320,7 +320,7 @@ function applyDeterministicMetrics(parsed) {
     const hedgeHits = findPhraseMatches(transcript, HEDGE_PHRASES);
     const fillerCount = Number(parsed.delivery_metrics?.total_filler_word_counts) || 0;
     const totalWords = Math.max(transcript.trim().split(/\s+/).filter(Boolean).length, 1);
-    const densityPenalty = (3 * (fillerCount + 2 * hedgeHits.count)) / totalWords;
+    const fillerRatio = (fillerCount + 2 * hedgeHits.count) / totalWords;
 
     parsed.sentences = sentences;
     parsed.empathy = {
@@ -331,7 +331,7 @@ function applyDeterministicMetrics(parsed) {
     parsed.hedging_confidence = {
         hedge_count: hedgeHits.count,
         phrases_found: hedgeHits.phrasesFound,
-        confidence_score: Number(Math.max(0, Math.min(1, 1 - densityPenalty)).toFixed(2))
+        confidence_score: Number(Math.exp(-2.5 * fillerRatio).toFixed(2))
     };
     return parsed;
 }
@@ -349,10 +349,52 @@ function handleGeminiError(res, err, fallbackMessage) {
     });
 }
 
+function extractYouTubeId(rawUrl) {
+    try {
+        const parsed = new URL(String(rawUrl || "").trim());
+        const host = parsed.hostname.replace(/^www\./, "");
+        if (host === "youtu.be") {
+            return parsed.pathname.slice(1).split("/")[0] || null;
+        }
+        if (host === "youtube.com" || host === "m.youtube.com") {
+            if (parsed.pathname === "/watch") {
+                return parsed.searchParams.get("v");
+            }
+            const match = parsed.pathname.match(/^\/(?:shorts|embed|live)\/([^/?]+)/);
+            if (match) return match[1];
+        }
+        return null;
+    } catch {
+        return null;
+    }
+}
+
+async function transcribeMediaPart(mediaPart) {
+    const response = await generateWithFallback({
+        contents: [
+            {
+                role: "user",
+                parts: [{ text: TRANSCRIPTION_PROMPT }, mediaPart]
+            }
+        ],
+        config: {
+            responseMimeType: "application/json",
+            responseSchema: transcriptionSchema
+        }
+    });
+
+    const parsed = JSON.parse(response.text);
+    return {
+        transcript: parsed.transcript || "",
+        sentences: Array.isArray(parsed.sentences) ? parsed.sentences : [],
+        estimated_wpm: parsed.estimated_wpm || 0
+    };
+}
+
 app.post("/api/transcribe", upload.single("audio"), async (req, res) => {
     try {
         if (!req.file) {
-            return res.status(400).json({ error: "Please upload an MP3 or WAV audio file." });
+            return res.status(400).json({ error: "Please upload an audio or video file." });
         }
 
         if (!process.env.GEMINI_API_KEY) {
@@ -364,37 +406,47 @@ app.post("/api/transcribe", upload.single("audio"), async (req, res) => {
             ? req.file.mimetype
             : EXT_TO_MIME[ext] || "audio/mpeg";
 
-        const response = await generateWithFallback({
-            contents: [
-                {
-                    role: "user",
-                    parts: [
-                        { text: TRANSCRIPTION_PROMPT },
-                        {
-                            inlineData: {
-                                mimeType,
-                                data: req.file.buffer.toString("base64")
-                            }
-                        }
-                    ]
-                }
-            ],
-            config: {
-                responseMimeType: "application/json",
-                responseSchema: transcriptionSchema
+        const result = await transcribeMediaPart({
+            inlineData: {
+                mimeType,
+                data: req.file.buffer.toString("base64")
             }
         });
 
-        const parsed = JSON.parse(response.text);
         res.json({
             fileName: req.file.originalname,
             fileSizeBytes: req.file.size,
-            transcript: parsed.transcript || "",
-            sentences: Array.isArray(parsed.sentences) ? parsed.sentences : [],
-            estimated_wpm: parsed.estimated_wpm || 0
+            ...result
         });
     } catch (err) {
-        handleGeminiError(res, err, "Failed to transcribe audio with Gemini.");
+        handleGeminiError(res, err, "Failed to transcribe media with Gemini.");
+    }
+});
+
+app.post("/api/transcribe-youtube", async (req, res) => {
+    try {
+        const videoId = extractYouTubeId(req.body?.url);
+        if (!videoId) {
+            return res.status(400).json({ error: "Please enter a valid public YouTube URL." });
+        }
+
+        if (!process.env.GEMINI_API_KEY) {
+            return res.status(500).json({ error: "Server is missing GEMINI_API_KEY." });
+        }
+
+        const canonicalUrl = `https://www.youtube.com/watch?v=${videoId}`;
+        const result = await transcribeMediaPart({
+            fileData: { fileUri: canonicalUrl }
+        });
+
+        res.json({
+            fileName: `YouTube (${videoId})`,
+            youtubeId: videoId,
+            youtubeUrl: canonicalUrl,
+            ...result
+        });
+    } catch (err) {
+        handleGeminiError(res, err, "Failed to transcribe YouTube video. Make sure it is public.");
     }
 });
 

@@ -1,135 +1,149 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Transcription & Communication Analysis</title>
-<link rel="stylesheet" href="style.css">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Transcription & Communication Analysis</title>
+    <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
 
-<div class="container">
-    <nav class="navbar">
-        <div class="logo">🎙 AudioText</div>
-        <span>Transcription & AI Analysis</span>
-    </nav>
+    <div class="container">
+        <nav class="navbar">
+            <div class="logo">🎙 AudioText</div>
+            <span>Transcription & AI Analysis</span>
+        </nav>
 
-    <section class="upload-card result-card">
-        <div class="icon">📝</div>
+        <section class="upload-card result-card">
+            <div class="icon">📝</div>
 
-        <h1>Transcription</h1>
+            <h1>Transcription</h1>
 
-        <p class="description">
-            Review or listen to your transcription below, then click Analyze for communication & Pyramid Principle feedback.
-        </p>
+            <p class="description">
+                Review or listen to your transcription below, then click Analyze for communication & Pyramid Principle
+                feedback.
+            </p>
 
-        <div class="file-details">
-            🎵 <strong id="uploadedFile">No file selected</strong>
-        </div>
+            <div class="file-details">
+                🎵 <strong id="uploadedFile">No file selected</strong>
+            </div>
 
-        <audio id="audioPlayer" class="audio-player" controls style="display:none;"></audio>
-        <video id="videoPlayer" class="video-player" controls style="display:none;"></video>
+            <audio id="audioPlayer" class="audio-player" controls style="display:none;"></audio>
+            <video id="videoPlayer" class="video-player" controls style="display:none;"></video>
+            <iframe id="youtubePlayer" class="youtube-player" style="display:none;"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                allowfullscreen></iframe>
 
-        <div class="section-label">Transcript</div>
-        <div class="result-area" id="result">
-            Your transcription will appear here...
-        </div>
+            <div class="section-label">Transcript</div>
+            <div class="result-area" id="result">
+                Your transcription will appear here...
+            </div>
 
-        <div class="action-row">
-            <button class="back-btn" type="button" onclick="copyText()">
-                Copy Transcript
+            <div class="action-row">
+                <button class="back-btn" type="button" onclick="copyText()">
+                    Copy Transcript
+                </button>
+                <button id="analyzeBtn" class="submit-btn" type="button" onclick="runAnalysis()" style="display:none;">
+                    Analyze Communication →
+                </button>
+            </div>
+
+            <p id="analyzeError" class="error"></p>
+
+            <div id="metricsSection" style="display:none;">
+                <div class="section-label">Communication Metrics</div>
+                <div class="metrics-grid" id="metricsGrid"></div>
+
+                <div class="section-label">Pyramid Principle Evaluation</div>
+                <div class="pyramid-box" id="pyramidBox"></div>
+
+                <div class="section-label">Grammar & Language Notes</div>
+                <div class="details-box" id="grammarBox"></div>
+            </div>
+
+            <button class="back-btn" onclick="window.location.href='index.html'">
+                ← Upload Another Audio
             </button>
-            <button id="analyzeBtn" class="submit-btn" type="button" onclick="runAnalysis()" style="display:none;">
-                Analyze Communication →
-            </button>
-        </div>
+        </section>
+    </div>
 
-        <p id="analyzeError" class="error"></p>
+    <script>
+        const fileName = sessionStorage.getItem("audioFileName");
+        const rawTranscript = sessionStorage.getItem("transcriptData");
+        const rawAnalysis = sessionStorage.getItem("analysisResult");
 
-        <div id="metricsSection" style="display:none;">
-            <div class="section-label">Communication Metrics</div>
-            <div class="metrics-grid" id="metricsGrid"></div>
+        document.getElementById("uploadedFile").innerText = fileName || "No file selected";
 
-            <div class="section-label">Pyramid Principle Evaluation</div>
-            <div class="pyramid-box" id="pyramidBox"></div>
-
-            <div class="section-label">Grammar & Language Notes</div>
-            <div class="details-box" id="grammarBox"></div>
-        </div>
-
-        <button class="back-btn" onclick="window.location.href='index.html'">
-            ← Upload Another Audio
-        </button>
-    </section>
-</div>
-
-<script>
-const fileName = sessionStorage.getItem("audioFileName");
-const rawTranscript = sessionStorage.getItem("transcriptData");
-const rawAnalysis = sessionStorage.getItem("analysisResult");
-
-document.getElementById("uploadedFile").innerText = fileName || "No file selected";
-
-let transcriptPayload = null;
-if (rawTranscript) {
-    try {
-        transcriptPayload = JSON.parse(rawTranscript);
-    } catch {
-        transcriptPayload = null;
-    }
-}
-
-(function loadAudioPlayer() {
-    if (!window.indexedDB) return;
-    const req = indexedDB.open("AudioTextDB", 1);
-    req.onupgradeneeded = () => {
-        if (!req.result.objectStoreNames.contains("files")) {
-            req.result.createObjectStore("files");
+        let transcriptPayload = null;
+        if (rawTranscript) {
+            try {
+                transcriptPayload = JSON.parse(rawTranscript);
+            } catch {
+                transcriptPayload = null;
+            }
         }
-    };
-    req.onsuccess = () => {
-        try {
-            const tx = req.result.transaction("files", "readonly");
-            const getReq = tx.objectStore("files").get("currentAudio");
-            getReq.onsuccess = () => {
-                const file = getReq.result;
-                if (file) {
-                    const url = URL.createObjectURL(file);
-                    const name = (file.name || "").toLowerCase();
-                    const isVideo = (file.type && file.type.startsWith("video/")) ||
-                        name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".mov");
 
-                    const player = document.getElementById(isVideo ? "videoPlayer" : "audioPlayer");
-                    player.src = url;
-                    player.style.display = "block";
+        (function loadMediaPlayer() {
+            const youtubeId = sessionStorage.getItem("youtubeId");
+            if (youtubeId) {
+                const ytFrame = document.getElementById("youtubePlayer");
+                ytFrame.src = `https://www.youtube.com/embed/${encodeURIComponent(youtubeId)}`;
+                ytFrame.style.display = "block";
+                return;
+            }
+
+            if (!window.indexedDB) return;
+            const req = indexedDB.open("AudioTextDB", 1);
+            req.onupgradeneeded = () => {
+                if (!req.result.objectStoreNames.contains("files")) {
+                    req.result.createObjectStore("files");
                 }
             };
-        } catch (e) {
-            console.error(e);
+            req.onsuccess = () => {
+                try {
+                    const tx = req.result.transaction("files", "readonly");
+                    const getReq = tx.objectStore("files").get("currentAudio");
+                    getReq.onsuccess = () => {
+                        const file = getReq.result;
+                        if (file) {
+                            const url = URL.createObjectURL(file);
+                            const name = (file.name || "").toLowerCase();
+                            const isVideo = (file.type && file.type.startsWith("video/")) ||
+                                name.endsWith(".mp4") || name.endsWith(".webm") || name.endsWith(".mov");
+
+                            const player = document.getElementById(isVideo ? "videoPlayer" : "audioPlayer");
+                            player.src = url;
+                            player.style.display = "block";
+                        }
+                    };
+                } catch (e) {
+                    console.error(e);
+                }
+            };
+        })();
+
+        function escapeHtml(text) {
+            const div = document.createElement("div");
+            div.textContent = text == null ? "" : String(text);
+            return div.innerHTML;
         }
-    };
-})();
 
-function escapeHtml(text) {
-    const div = document.createElement("div");
-    div.textContent = text == null ? "" : String(text);
-    return div.innerHTML;
-}
+        function renderAnalysis(data) {
+            document.getElementById("metricsSection").style.display = "block";
 
-function renderAnalysis(data) {
-    document.getElementById("metricsSection").style.display = "block";
+            const empathy = data.empathy || {};
+            const hedging = data.hedging_confidence || {};
+            const delivery = data.delivery_metrics || {};
+            const pyramid = data.pyramid_feedback || {};
 
-    const empathy = data.empathy || {};
-    const hedging = data.hedging_confidence || {};
-    const delivery = data.delivery_metrics || {};
-    const pyramid = data.pyramid_feedback || {};
+            const empathyPct = typeof empathy.score === "number" ? Math.round(empathy.score * 100) + "%" : "N/A";
+            const confidencePct = typeof hedging.confidence_score === "number"
+                ? Math.round(hedging.confidence_score * 100) + "%"
+                : "N/A";
 
-    const empathyPct = typeof empathy.score === "number" ? Math.round(empathy.score * 100) + "%" : "N/A";
-    const confidencePct = typeof hedging.confidence_score === "number"
-        ? Math.round(hedging.confidence_score * 100) + "%"
-        : "N/A";
-
-    document.getElementById("metricsGrid").innerHTML = `
+            document.getElementById("metricsGrid").innerHTML = `
         <div class="metric-tile">
             <span>Empathy Score</span>
             <strong>${escapeHtml(empathyPct)}</strong>
@@ -152,16 +166,16 @@ function renderAnalysis(data) {
         </div>
     `;
 
-    const dims = [
-        { label: "Main Message", item: pyramid.main_message },
-        { label: "Structure", item: pyramid.structure },
-        { label: "Arguments", item: pyramid.arguments },
-        { label: "Evidence", item: pyramid.evidence }
-    ];
+            const dims = [
+                { label: "Main Message", item: pyramid.main_message },
+                { label: "Structure", item: pyramid.structure },
+                { label: "Arguments", item: pyramid.arguments },
+                { label: "Evidence", item: pyramid.evidence }
+            ];
 
-    const dimsHtml = dims.map(d => {
-        const item = d.item || {};
-        return `
+            const dimsHtml = dims.map(d => {
+                const item = d.item || {};
+                return `
             <div class="pyramid-item">
                 <div class="pyramid-item-header">
                     <strong>${escapeHtml(d.label)}</strong>
@@ -170,13 +184,13 @@ function renderAnalysis(data) {
                 <p>${escapeHtml(item.feedback || "")}</p>
             </div>
         `;
-    }).join("");
+            }).join("");
 
-    const suggestionsHtml = (pyramid.improvement_suggestions || [])
-        .map(s => `<li>${escapeHtml(s)}</li>`)
-        .join("");
+            const suggestionsHtml = (pyramid.improvement_suggestions || [])
+                .map(s => `<li>${escapeHtml(s)}</li>`)
+                .join("");
 
-    document.getElementById("pyramidBox").innerHTML = `
+            document.getElementById("pyramidBox").innerHTML = `
         <div class="pyramid-summary">
             <span>Overall: <strong>${escapeHtml(pyramid.overall_evaluation || "N/A")}</strong></span>
             <span class="score-pill">${escapeHtml(pyramid.total_score || "-/40")}</span>
@@ -186,94 +200,95 @@ function renderAnalysis(data) {
         ${pyramid.closing_remark ? `<p class="closing-remark">${escapeHtml(pyramid.closing_remark)}</p>` : ""}
     `;
 
-    const grammar = data.grammar_issues || [];
-    const grammarHtml = grammar.length
-        ? grammar.map(g => `
+            const grammar = data.grammar_issues || [];
+            const grammarHtml = grammar.length
+                ? grammar.map(g => `
             <div class="grammar-item">
                 <strong>${escapeHtml(g.rule_id)}</strong>: ${escapeHtml(g.message)}
                 <small>Context: "${escapeHtml(g.context)}" → Suggestion: ${escapeHtml(g.suggestion)}</small>
             </div>
         `).join("")
-        : "<p>No grammar issues detected.</p>";
+                : "<p>No grammar issues detected.</p>";
 
-    const empathyList = (empathy.phrases_found || []).join(", ") || "None";
-    const hedgeList = (hedging.phrases_found || []).join(", ") || "None";
+            const empathyList = (empathy.phrases_found || []).join(", ") || "None";
+            const hedgeList = (hedging.phrases_found || []).join(", ") || "None";
 
-    document.getElementById("grammarBox").innerHTML = `
+            document.getElementById("grammarBox").innerHTML = `
         <p class="phrase-line"><strong>Empathy phrases:</strong> ${escapeHtml(empathyList)}</p>
         <p class="phrase-line"><strong>Hedging phrases:</strong> ${escapeHtml(hedgeList)}</p>
         <hr class="divider">
         ${grammarHtml}
     `;
-}
-
-if (transcriptPayload && transcriptPayload.transcript) {
-    document.getElementById("result").innerText = transcriptPayload.transcript;
-    document.getElementById("analyzeBtn").style.display = "block";
-}
-
-if (rawAnalysis) {
-    try {
-        const analysisData = JSON.parse(rawAnalysis);
-        if (analysisData.transcript && (!transcriptPayload || !transcriptPayload.transcript)) {
-            document.getElementById("result").innerText = analysisData.transcript;
-        }
-        renderAnalysis(analysisData);
-        document.getElementById("analyzeBtn").innerText = "Re-analyze Communication";
-    } catch (e) {
-        console.error(e);
-    }
-}
-
-async function runAnalysis() {
-    const analyzeBtn = document.getElementById("analyzeBtn");
-    const errorEl = document.getElementById("analyzeError");
-
-    if (!transcriptPayload || !transcriptPayload.transcript) {
-        errorEl.innerText = "No transcript available to analyze.";
-        return;
-    }
-
-    errorEl.innerText = "";
-    analyzeBtn.disabled = true;
-    analyzeBtn.innerText = "Analyzing...";
-
-    try {
-        const response = await fetch("/api/analyze", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(transcriptPayload)
-        });
-
-        const rawText = await response.text();
-        let data = {};
-        try {
-            data = rawText ? JSON.parse(rawText) : {};
-        } catch {
-            data = {};
         }
 
-        if (!response.ok) {
-            throw new Error(data.error || rawText || "Analysis failed.");
+        if (transcriptPayload && transcriptPayload.transcript) {
+            document.getElementById("result").innerText = transcriptPayload.transcript;
+            document.getElementById("analyzeBtn").style.display = "block";
         }
 
-        sessionStorage.setItem("analysisResult", JSON.stringify(data.analysis));
-        renderAnalysis(data.analysis);
-        analyzeBtn.disabled = false;
-        analyzeBtn.innerText = "Re-analyze Communication";
-    } catch (err) {
-        errorEl.innerText = err.message || "Something went wrong during analysis.";
-        analyzeBtn.disabled = false;
-        analyzeBtn.innerText = "Analyze Communication →";
-    }
-}
+        if (rawAnalysis) {
+            try {
+                const analysisData = JSON.parse(rawAnalysis);
+                if (analysisData.transcript && (!transcriptPayload || !transcriptPayload.transcript)) {
+                    document.getElementById("result").innerText = analysisData.transcript;
+                }
+                renderAnalysis(analysisData);
+                document.getElementById("analyzeBtn").innerText = "Re-analyze Communication";
+            } catch (e) {
+                console.error(e);
+            }
+        }
 
-function copyText() {
-    const text = document.getElementById("result").innerText;
-    navigator.clipboard.writeText(text);
-    alert("Transcript copied!");
-}
-</script>
+        async function runAnalysis() {
+            const analyzeBtn = document.getElementById("analyzeBtn");
+            const errorEl = document.getElementById("analyzeError");
+
+            if (!transcriptPayload || !transcriptPayload.transcript) {
+                errorEl.innerText = "No transcript available to analyze.";
+                return;
+            }
+
+            errorEl.innerText = "";
+            analyzeBtn.disabled = true;
+            analyzeBtn.innerText = "Analyzing...";
+
+            try {
+                const response = await fetch("/api/analyze", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(transcriptPayload)
+                });
+
+                const rawText = await response.text();
+                let data = {};
+                try {
+                    data = rawText ? JSON.parse(rawText) : {};
+                } catch {
+                    data = {};
+                }
+
+                if (!response.ok) {
+                    throw new Error(data.error || rawText || "Analysis failed.");
+                }
+
+                sessionStorage.setItem("analysisResult", JSON.stringify(data.analysis));
+                renderAnalysis(data.analysis);
+                analyzeBtn.disabled = false;
+                analyzeBtn.innerText = "Re-analyze Communication";
+            } catch (err) {
+                errorEl.innerText = err.message || "Something went wrong during analysis.";
+                analyzeBtn.disabled = false;
+                analyzeBtn.innerText = "Analyze Communication →";
+            }
+        }
+
+        function copyText() {
+            const text = document.getElementById("result").innerText;
+            navigator.clipboard.writeText(text);
+            alert("Transcript copied!");
+        }
+    </script>
 
 </body>
+
 </html>
