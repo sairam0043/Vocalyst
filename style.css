@@ -225,6 +225,45 @@ h1 {
     margin-top: 12px;
 }
 
+.speaker-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 13px;
+    color: #4a5568;
+    cursor: pointer;
+}
+
+.speaker-turn {
+    margin-bottom: 12px;
+}
+
+.speaker-turn:last-child {
+    margin-bottom: 0;
+}
+
+.speaker-turn p {
+    margin-top: 4px;
+    color: #2d3748;
+}
+
+.speaker-badge {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: bold;
+    padding: 2px 9px;
+    border-radius: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+
+.speaker-1 { background: #e5efff; color: #2868c7; }
+.speaker-2 { background: #e6f7ee; color: #16794c; }
+.speaker-3 { background: #fff3e0; color: #b45309; }
+.speaker-4 { background: #f3e8ff; color: #7e22ce; }
+
 .record-btn.recording {
     background: #dc2626;
     color: #ffffff;

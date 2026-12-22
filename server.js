@@ -56,16 +56,29 @@ const transcriptionSchema = {
             items: { type: Type.STRING },
             description: "Transcript split into individual sentences."
         },
+        dialogue: {
+            type: Type.ARRAY,
+            description: "Speaker-separated turns in chronological order (e.g. Person 1, Person 2).",
+            items: {
+                type: Type.OBJECT,
+                properties: {
+                    speaker: { type: Type.STRING, description: "Speaker label like 'Person 1', 'Person 2', etc." },
+                    text: { type: Type.STRING, description: "What that speaker said in this turn." }
+                },
+                required: ["speaker", "text"]
+            }
+        },
         estimated_wpm: {
             type: Type.INTEGER,
             description: "Estimated speaking pace in words per minute based on the audio duration."
         }
     },
-    required: ["transcript", "sentences", "estimated_wpm"]
+    required: ["transcript", "sentences", "dialogue", "estimated_wpm"]
 };
 
 const TRANSCRIPTION_PROMPT = `Listen carefully to the attached audio recording and transcribe it verbatim (preserving spoken filler words like "um", "uh", "like", "you know").
-Split the transcript into individual sentences, and estimate the speaking pace in words per minute (estimated_wpm) based on the audio duration.`;
+Identify distinct speakers by voice and populate "dialogue" with chronological turns labeled "Person 1", "Person 2", "Person 3", etc. (if there is only one speaker, label all turns "Person 1").
+Also return the full combined "transcript", individual "sentences", and estimate the speaking pace in words per minute ("estimated_wpm") based on the audio duration.`;
 
 const analysisSchema = {
     type: Type.OBJECT,
@@ -342,6 +355,7 @@ async function transcribeMediaPart(mediaPart) {
     return {
         transcript: parsed.transcript || "",
         sentences: Array.isArray(parsed.sentences) ? parsed.sentences : [],
+        dialogue: Array.isArray(parsed.dialogue) ? parsed.dialogue : [],
         estimated_wpm: parsed.estimated_wpm || 0
     };
 }

@@ -236,8 +236,32 @@
     `;
         }
 
+        function getSpeakerColorIndex(label) {
+            const match = String(label || "").match(/\d+/);
+            if (!match) return 1;
+            return ((parseInt(match[0], 10) - 1) % 4) + 1;
+        }
+
+        function renderTranscriptDisplay(payload) {
+            const resultEl = document.getElementById("result");
+            const dialogue = payload && Array.isArray(payload.dialogue) ? payload.dialogue : [];
+            if (dialogue.length > 0) {
+                resultEl.innerHTML = dialogue.map((turn) => {
+                    const colorIdx = getSpeakerColorIndex(turn.speaker);
+                    return `
+                        <div class="speaker-turn">
+                            <span class="speaker-badge speaker-${colorIdx}">${escapeHtml(turn.speaker || "Person 1")}</span>
+                            <p>${escapeHtml(turn.text || "")}</p>
+                        </div>
+                    `;
+                }).join("");
+            } else {
+                resultEl.innerText = (payload && payload.transcript) || "Your transcription will appear here...";
+            }
+        }
+
         if (transcriptPayload && transcriptPayload.transcript) {
-            document.getElementById("result").innerText = transcriptPayload.transcript;
+            renderTranscriptDisplay(transcriptPayload);
             document.getElementById("analyzeBtn").style.display = "block";
         }
 
@@ -456,6 +480,7 @@
 
             let newText = [appendFinalText, appendInterimText].filter(Boolean).join(" ").trim();
             let newSentences = [];
+            let newDialogue = [];
             let newWpm = 0;
 
             if (newText) {
@@ -463,6 +488,7 @@
                 const words = newText.split(/\s+/).filter(Boolean).length;
                 newWpm = Math.round(words / durationMin);
                 newSentences = newText.split(/(?<=[.!?])\s+/).map((s) => s.trim()).filter(Boolean);
+                newDialogue = [{ speaker: "Person 1", text: newText }];
             } else {
                 try {
                     btn.innerText = "Transcribing with Gemini...";
@@ -474,6 +500,7 @@
                     if (!res.ok) throw new Error(data.error || "Transcription failed.");
                     newText = (data.transcript || "").trim();
                     newSentences = Array.isArray(data.sentences) ? data.sentences : [];
+                    newDialogue = Array.isArray(data.dialogue) ? data.dialogue : [];
                     newWpm = data.estimated_wpm || 0;
                 } catch (err) {
                     errorEl.innerText = err.message || "Failed to transcribe additional audio.";
@@ -500,12 +527,19 @@
             const existingSentences = (transcriptPayload && Array.isArray(transcriptPayload.sentences))
                 ? transcriptPayload.sentences
                 : [];
+            const existingDialogue = (transcriptPayload && Array.isArray(transcriptPayload.dialogue))
+                ? transcriptPayload.dialogue
+                : [];
             const existingWpm = (transcriptPayload && transcriptPayload.estimated_wpm) ? transcriptPayload.estimated_wpm : 0;
 
             const combinedTranscript = [existingText, newText].filter(Boolean).join(" ").trim();
             const combinedSentences = [
                 ...existingSentences,
                 ...(newSentences.length ? newSentences : [newText])
+            ];
+            const combinedDialogue = [
+                ...existingDialogue,
+                ...(newDialogue.length ? newDialogue : [{ speaker: "Person 1", text: newText }])
             ];
             const combinedWpm = existingWpm && newWpm
                 ? Math.round((existingWpm + newWpm) / 2)
@@ -514,10 +548,11 @@
             transcriptPayload = {
                 transcript: combinedTranscript,
                 sentences: combinedSentences,
+                dialogue: combinedDialogue,
                 estimated_wpm: combinedWpm
             };
 
-            document.getElementById("result").innerText = combinedTranscript;
+            renderTranscriptDisplay(transcriptPayload);
             sessionStorage.setItem("transcriptData", JSON.stringify(transcriptPayload));
             sessionStorage.removeItem("analysisResult");
 

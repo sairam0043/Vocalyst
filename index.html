@@ -55,6 +55,11 @@
                 🎙 Record Live Mic
             </button>
 
+            <label class="speaker-toggle">
+                <input type="checkbox" id="multiSpeakerToggle">
+                <span>Detect multiple speakers (uses Gemini on Stop)</span>
+            </label>
+
             <div id="liveBox" class="live-box" style="display:none;">
                 <div class="live-header">
                     <span id="liveStatus" class="live-status">● Listening...</span>
@@ -288,6 +293,7 @@
                 sessionStorage.setItem("transcriptData", JSON.stringify({
                     transcript: data.transcript,
                     sentences: data.sentences,
+                    dialogue: Array.isArray(data.dialogue) ? data.dialogue : [],
                     estimated_wpm: data.estimated_wpm
                 }));
                 sessionStorage.removeItem("analysisResult");
@@ -463,11 +469,13 @@
                 type: audioBlob.type || "audio/webm"
             });
 
+            const useMultiSpeaker = document.getElementById("multiSpeakerToggle").checked;
             let transcript = [finalTranscript, interimTranscript].filter(Boolean).join(" ").trim();
             let sentences = [];
+            let dialogue = [];
             let estimatedWpm = 0;
 
-            if (transcript) {
+            if (transcript && !useMultiSpeaker) {
                 const durationMinutes = Math.max((Date.now() - recordingStartTime) / 60000, 0.05);
                 const wordCount = transcript.split(/\s+/).filter(Boolean).length;
                 estimatedWpm = Math.round(wordCount / durationMinutes);
@@ -475,10 +483,13 @@
                     .split(/(?<=[.!?])\s+/)
                     .map((s) => s.trim())
                     .filter(Boolean);
+                dialogue = [{ speaker: "Person 1", text: transcript }];
             } else {
-                // Fallback: transcribe the recorded mic audio with Gemini
+                // Transcribe with Gemini (multi-speaker diarization or browser fallback)
                 try {
-                    recordBtn.innerText = "Transcribing recording with Gemini...";
+                    recordBtn.innerText = useMultiSpeaker
+                        ? "Detecting speakers with Gemini..."
+                        : "Transcribing recording with Gemini...";
                     let uploadFile = recordedFile;
                     if (recordedFile.size > DIRECT_UPLOAD_LIMIT) {
                         uploadFile = await extractCompactWav(recordedFile);
@@ -497,6 +508,7 @@
                     }
                     transcript = data.transcript || "";
                     sentences = Array.isArray(data.sentences) ? data.sentences : [];
+                    dialogue = Array.isArray(data.dialogue) ? data.dialogue : [];
                     estimatedWpm = data.estimated_wpm || 0;
                 } catch (err) {
                     errorEl.innerText = err.message || "Failed to transcribe recording.";
@@ -523,6 +535,7 @@
             sessionStorage.setItem("transcriptData", JSON.stringify({
                 transcript,
                 sentences: sentences.length ? sentences : [transcript],
+                dialogue,
                 estimated_wpm: estimatedWpm
             }));
             sessionStorage.removeItem("analysisResult");
